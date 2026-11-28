@@ -138,7 +138,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     popup->ele( `endButton`
         )->tag( `Button`
         )->a( n = `text` v = `Cancel`
-        )->a( n = `press` v = mo_client->_event_client( mo_client->cs_event-popup_close ) ).
+        )->a( n = `press` v = mo_client->follow_up_action( mo_client->cs_event-popup_close ) ).
 
     mo_client->popup_display( popup->stringify( ) ).
 
