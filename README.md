@@ -369,7 +369,7 @@ The gates and the linter baseline are described in
 ## Contributing
 
 Issues and pull requests are welcome - see [CONTRIBUTING.md](CONTRIBUTING.md)
-and [AGENTS.md](AGENTS.md). Security issues: [SECURITY.md](SECURITY.md).
+and [AGENTS.md](AGENTS.md). Security issues: the [security policy](https://github.com/abap2UI5-addons/lock-manager/security/policy).
 
 ## License
 
