@@ -26,12 +26,33 @@ so a lock can outlive the request that took it.
 
 `z2ui5_cl_lock_context` is a **renamed copy** of `zabaputil_cl_util_context`
 from the [abap-util](https://github.com/abap-util/abap-util) master catalog,
-**trimmed to the members this repository uses** (the lock reads and the lock
-types, and `msg_get_t`, which the constructor of `z2ui5_cx_lock_error` calls to
-render a message structure) plus the private helpers, types and constants those
-need.
+**trimmed to the members this repository uses** plus the private and
+protected helpers, types and constants they need (transitively).
 `z2ui5_cx_lock_error` is `zabaputil_cx_util_error`, renamed and copied as-is.
 abapGit has no dependency management, so utilities are vendored, not referenced.
+
+**Every SAP API call goes through `z2ui5_cl_lock_context`** - the manager and
+the SM12 app call no function module, read no SAP table and make no
+authority check of their own:
+
+| Need | Context method | Caller |
+| --- | --- | --- |
+| call an `ENQUEUE_*` / `DEQUEUE_*` module (typed by its interface; `FOREIGN_LOCK` = subrc 1) | `lock_call_function` | manager (`call_lock_function`, the handler guard on `E_TABLE`) |
+| is it the module of an active lock object | `lock_check_function` | manager (`is_lock_function` adds the enqueue/dequeue distinction) |
+| the `DEQUEUE_*` of an `ENQUEUE_*` | `lock_get_dequeue_by_enqueue` | manager |
+| the tables of a lock object (`MODE_<table>`), the lock object suggestions | `lock_get_objects` | manager, SM12 app |
+| read and delete lock entries (`ENQUEUE_READ`, `ENQUE_DELETE`) | `lock_read`, `lock_delete_entries` | manager (`read_sm12_locks`), SM12 app |
+| request id | `uuid_get_c32` | manager |
+| start the handler job (`BP_EVENT_RAISE`) | `job_event_raise` - a failure is tolerated | manager |
+| `S_ADMI_FCD` (`ENQ`, `ENQA`; no `ACTVT`, so `activity = ''`) | `auth_check` | SM12 app |
+| client and user suggestions | `sys_get_clients`, `user_get_list` | SM12 app |
+
+What stays in the manager is its own flow: the registry tables
+`z2ui5_t_05` / `z2ui5_t_06`, `COMMIT WORK`, `WAIT`, `sy-uname`. The
+`MODE_*`, `_SCOPE = 1` and `_WAIT` parameters are the manager's decision and
+go to `lock_call_function` as parameters. The constructor of
+`z2ui5_cx_lock_error` calls `msg_get_t` and a few RTTI helpers, which is why
+the copy carries the message and RAP helpers too.
 
 1. **Nothing of abap2UI5-ext.** `z2ui5_cl_util*` and `z2ui5_cx_util_error`
    left the core with its `src/99/01` for abap2UI5-ext; every
@@ -40,10 +61,14 @@ abapGit has no dependency management, so utilities are vendored, not referenced.
 2. **New methods are added locally** to `z2ui5_cl_lock_context`; if abap-util
    already has the method, copy it from there with its private helpers.
 3. **Periodic AI sync-back** merges what was added or fixed here into abap-util.
-4. **Keep the copies close to the master.** `abaplint.jsonc` excludes both files
-   from the style rules the master does not follow
-   (`prefer_raise_exception_new`, `cyclomatic_complexity`, `catch_and_raise`);
-   do not reformat them.
+4. **Keep the copies close to the master.** `abaplint.jsonc` excludes the
+   copies from the style rules the master does not follow
+   (`prefer_raise_exception_new`, `cyclomatic_complexity`, `catch_and_raise`
+   for both; for the context class also `abapdoc_html_tag`,
+   `ambiguous_statement`, `change_if_to_case`, `dangerous_statement`,
+   `db_operation_in_loop`, `max_one_statement`, `no_yoda_conditions`,
+   `rfc_error_handling`, `subrc_after_assign`); do not reformat them. Every
+   other file of this repository is held to all of them.
 
 `.github/abap-util.json` names the copies and their masters for abap-util's
 `sync-check`: with abap-util checked out next to this repository,
@@ -95,9 +120,9 @@ pinned by commit in the `uses:` lines and moved by `bump-deps`):
 
 **No ABAP Cloud lint, on purpose.** The lock manager is classic ABAP by
 design: a background report (`z2ui5_re_lock_background`, selection screen,
-`WRITE`), `BP_EVENT_RAISE` and the kernel `ENQUEUE_*` function modules, DDIC
-types such as `FUNCNAME` in its tables - abaplint for ABAP Cloud reports 96
-issues. No `unit` job: there are no ABAP Unit tests yet. No
+`WRITE`), a background event and the kernel `ENQUEUE_*` function modules
+(both through the context class), DDIC types such as `FUNCNAME` in its
+tables - abaplint for ABAP Cloud reports 96 issues. No `unit` job: there are no ABAP Unit tests yet. No
 `.github/deps.json`: no sibling addon.
 
 ## Views
