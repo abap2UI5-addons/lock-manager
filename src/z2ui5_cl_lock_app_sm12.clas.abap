@@ -1,3 +1,5 @@
+"! Superseded by the lock tool of app-system-cockpit,
+"! z2ui5_cl_asc_app_lock - kept for a transition period.
 CLASS z2ui5_cl_lock_app_sm12 DEFINITION
   PUBLIC.
 

@@ -51,6 +51,8 @@ What it is not:
 - a background user that may set the locks you request, and one background
   work process while any lock is held (see [Limitations](#limitations))
 
+**Superseded (2026-11).** The SM12 app moved to the system cockpit as `z2ui5_cl_asc_app_lock` ([app-system-cockpit](https://github.com/abap2UI5-addons/app-system-cockpit)); `z2ui5_cl_lock_app_sm12` stays here for a transition period - move `?app_start=` links to the cockpit.
+
 **Renamed (2026-11).** The SM12-style admin app `z2ui5_cl_app_sm12` is `z2ui5_cl_lock_app_sm12` now, in the addon's own `lock` segment. After the pull abapGit lists the old class as deleted in the repository: delete it, and update `?app_start=` links.
 
 **Steps** - with [abapGit](https://abapgit.org):
@@ -180,7 +182,7 @@ DATA(lt_held) = z2ui5_cl_lock_manager=>read_lock_requests(
 - A **background handler** (`z2ui5_re_lock_background`) that owns the kernel locks, runs only while it is needed and never twice
 - **Auto-release** after a configurable lifetime and **recovery** of all locks after a handler restart
 - A ready-to-run **sample app** (`z2ui5_cl_lock_sample`) against `VBAK / ENQUEUE_EVVBAKE`
-- An **SM12-style admin app** (`z2ui5_cl_lock_app_sm12`) to browse and delete kernel lock entries
+- An **SM12-style admin app** (`z2ui5_cl_lock_app_sm12`) to browse and delete kernel lock entries - superseded by the lock tool of [app-system-cockpit](https://github.com/abap2UI5-addons/app-system-cockpit) (`?app_start=z2ui5_cl_asc_app_lock`: select-options and variants, layouts, export, its authorization hook); this one stays for a transition period
 
 ## Concepts
 
