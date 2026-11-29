@@ -51,6 +51,8 @@ What it is not:
 - a background user that may set the locks you request, and one background
   work process while any lock is held (see [Limitations](#limitations))
 
+**Superseded (2026-11).** The SM12 app moved to the system cockpit as `z2ui5_cl_asc_app_lock` ([app-system-cockpit](https://github.com/abap2UI5-addons/app-system-cockpit)); `z2ui5_cl_lock_app_sm12` stays here for a transition period - move `?app_start=` links to the cockpit.
+
 **Renamed (2026-11).** The SM12-style admin app `z2ui5_cl_app_sm12` is `z2ui5_cl_lock_app_sm12` now, in the addon's own `lock` segment. After the pull abapGit lists the old class as deleted in the repository: delete it, and update `?app_start=` links.
 
 **Steps** - with [abapGit](https://abapgit.org):
@@ -108,7 +110,7 @@ DATA(ls_result) = z2ui5_cl_lock_manager=>request(
 " on a collision, ls_result-msg_desc = 'Locked by <USER>'
 ```
 
-`type` in `ty_param` is optional — give it (`'VBAK-VBELN'`) to override the type the lock module declares.
+Each value reaches the lock module in the type its parameter declares (`VBELN` as `VBAK-VBELN`), read from the module's interface. `type` in `ty_param` is still stored with the request, but no longer overrides that type.
 
 **Release** — only object type and key are needed; the handler releases with the parameters the lock was taken with:
 
@@ -180,7 +182,7 @@ DATA(lt_held) = z2ui5_cl_lock_manager=>read_lock_requests(
 - A **background handler** (`z2ui5_re_lock_background`) that owns the kernel locks, runs only while it is needed and never twice
 - **Auto-release** after a configurable lifetime and **recovery** of all locks after a handler restart
 - A ready-to-run **sample app** (`z2ui5_cl_lock_sample`) against `VBAK / ENQUEUE_EVVBAKE`
-- An **SM12-style admin app** (`z2ui5_cl_lock_app_sm12`) to browse and delete kernel lock entries
+- An **SM12-style admin app** (`z2ui5_cl_lock_app_sm12`) to browse and delete kernel lock entries - superseded by the lock tool of [app-system-cockpit](https://github.com/abap2UI5-addons/app-system-cockpit) (`?app_start=z2ui5_cl_asc_app_lock`: select-options and variants, layouts, export, its authorization hook); this one stays for a transition period
 
 ## Concepts
 
@@ -265,7 +267,7 @@ The registry applies the same collision matrix as the kernel, between different 
 
 **One kernel lock per object and mode.** When three users hold a shared lock on the same order, the kernel holds it once; the registry counts the holders. The kernel lock is taken for the first holder and released with the last one.
 
-**Locked by whom.** A request that collides in the registry gets `Locked by <web user>`. A request that collides in the kernel — because a SAP GUI user or another program holds the object — gets the name the kernel reports in `SY-MSGV1`. Either way the answer names a person, never the technical background user.
+**Locked by whom.** A request that collides in the registry gets `Locked by <web user>`. A request that collides in the kernel — because a SAP GUI user or another program holds the object — gets the name the kernel reports in `SY-MSGV1`, after the module: `ENQUEUE_EVVBAKE: locked by <user>`. Either way the answer names a person, never the technical background user.
 
 **Statuses.** Every row in `z2ui5_t_05` goes through a small life cycle:
 
@@ -345,13 +347,13 @@ Newer ABAP platform releases add **durable locks** to the SAP lock concept — l
 | `z2ui5_re_lock_background` | The background handler — a thin report around `run_handler` |
 | `z2ui5_cl_lock_sample` | abap2UI5 sample app — lock (E/S/O) / promote / unlock / list SM12 / list registry |
 | `z2ui5_cl_lock_app_sm12` | abap2UI5 admin app — browse and delete kernel lock entries (SM12-style, with authorization checks) |
-| `z2ui5_cl_lock_context`, `z2ui5_cx_lock_error` | Utility context (lock reads and types) and its exception — vendored copies from [abap-util](https://github.com/abap-util/abap-util) |
+| `z2ui5_cl_lock_context`, `z2ui5_cx_lock_error` | Utility context and its exception — vendored copies from [abap-util](https://github.com/abap-util/abap-util). Every SAP API the addon uses goes through it: the lock modules, the lock table, the background event, authorization checks and the DDIC, client and user lists |
 
 ## Limitations
 
 - **A running handler occupies one background work process** — for as long as any lock is held. Size the background work processes accordingly and use `p_time` to put an upper bound on forgotten locks.
 - **`_WAIT` holds up the queue.** The handler works through requests one by one; a request with `iv_wait = abap_true` that meets a foreign kernel lock blocks the others until the enqueue server's wait time is over. Keep `iv_timeout` above that time when you use it.
-- **Only generated lock modules.** The lock function must be the `ENQUEUE_*` module of an active lock object (`/<namespace>/ENQUEUE_*` in a namespace) - `request( )` and the handler refuse any other function module, since it would run as the background user; the handler derives the `DEQUEUE_*` module from its name and reads its interface for types, `MODE_*`, `_SCOPE` and `_WAIT`.
+- **Only generated lock modules.** The lock function must be the `ENQUEUE_*` module of an active lock object (`/<namespace>/ENQUEUE_*` in a namespace) - `request( )` and the handler refuse any other function module, since it would run as the background user; the handler derives the `DEQUEUE_*` module from its name, passes one `MODE_<table>` per table of the lock object, `_SCOPE` and `_WAIT`, and each key value in the type of the module's parameter.
 - **One user, one holder.** The registry identifies holders by SAP user name. The same user in two browser tabs is one holder, just as two SAP GUI sessions of one user would not lock each other out of a shared lock.
 - **SM12 shows the background user.** Use the registry (`read_lock_requests`, the sample app) to see who holds a lock; `SM12` shows the technical owner.
 - **Keep the data check at save time.** The lock manager coordinates lock-aware programs. The optimistic check on the data (timestamp, version, ETag) at save time remains your responsibility — see [section 5](#5-pessimistic-and-optimistic-locking).

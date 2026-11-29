@@ -1,3 +1,5 @@
+"! Superseded by the lock tool of app-system-cockpit,
+"! z2ui5_cl_asc_app_lock - kept for a transition period.
 CLASS z2ui5_cl_lock_app_sm12 DEFINITION
   PUBLIC.
 
@@ -9,8 +11,10 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
     DATA mv_user        TYPE seqg3-guname.
     DATA mv_client      TYPE sy-mandt.
 
-    " Result table - holds full SEQG3 fields + selection flag.
-    " GUSR/GUSRVB are kept because ENQUE_DELETE needs them to identify the lock owner.
+    " Result table as the browser shows it - the SEQG3 fields + the selection
+    " flag. It is bound, so it comes back from the browser on every roundtrip:
+    " only its selection is read, the entries to delete come from
+    " mt_locks_read, the server-side copy of what lock_read returned.
     TYPES:
       BEGIN OF ty_lock_row,
         selkz   TYPE abap_bool,
@@ -21,8 +25,6 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
         gclient TYPE seqg3-gclient,
         gtdate  TYPE seqg3-gtdate,
         gttime  TYPE seqg3-gttime,
-        gusr    TYPE seqg3-gusr,
-        gusrvb  TYPE seqg3-gusrvb,
       END OF ty_lock_row,
       ty_lock_rows TYPE STANDARD TABLE OF ty_lock_row WITH EMPTY KEY.
 
@@ -46,6 +48,12 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
     CONSTANTS c_max_locks TYPE i VALUE 1000.
 
     DATA mo_client TYPE REF TO z2ui5_if_client.
+
+    "! the lock entries of the last search as lock_read returned them, row by
+    "! row in the order of mt_locks - not public, so never bound: never sent
+    "! to the browser and never taken from it. ENQUE_DELETE identifies an
+    "! entry by its owner (GUSR/GUSRVB), which only this copy carries.
+    DATA mt_locks_read TYPE z2ui5_cl_lock_context=>ty_t_lock.
 
     METHODS view_display.
     METHODS show_delete_confirm.
@@ -154,6 +162,8 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    CLEAR mt_locks.
+    CLEAR mt_locks_read.
     TRY.
         DATA(lt_locks) = z2ui5_cl_lock_context=>lock_read(
           lock_object = mv_lock_object
@@ -163,20 +173,21 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
         mo_client->message_box_display(
           text = `Could not read lock table (ENQUEUE_READ failed).`
           type = `error` ).
-        CLEAR mt_locks.
         RETURN.
     ENDTRY.
 
-    mt_locks = VALUE #( FOR ls_lock IN lt_locks TO c_max_locks
-      ( gname   = ls_lock-lock_object
-        garg    = ls_lock-argument
-        guname  = ls_lock-user
-        gmode   = ls_lock-mode
-        gclient = ls_lock-client
-        gtdate  = ls_lock-date
-        gttime  = ls_lock-time
-        gusr    = ls_lock-owner
-        gusrvb  = ls_lock-owner_vb ) ).
+    LOOP AT lt_locks INTO DATA(ls_lock) TO c_max_locks.
+      APPEND ls_lock TO mt_locks_read.
+    ENDLOOP.
+
+    mt_locks = VALUE #( FOR ls_read IN mt_locks_read
+      ( gname   = ls_read-lock_object
+        garg    = ls_read-argument
+        guname  = ls_read-user
+        gmode   = ls_read-mode
+        gclient = ls_read-client
+        gtdate  = ls_read-date
+        gttime  = ls_read-time ) ).
 
     IF lines( lt_locks ) > c_max_locks.
       mo_client->message_box_display(
@@ -199,20 +210,27 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    DATA lt_lock  TYPE z2ui5_cl_lock_context=>ty_t_lock.
-    DATA lv_count TYPE i.
+    " the browser sends mt_locks back with every roundtrip; a list that no
+    " longer has the rows of the last search cannot say which entries the
+    " user selected
+    IF lines( mt_locks ) <> lines( mt_locks_read ).
+      mo_client->message_box_display(
+        text = `The lock list changed - search again, then select the locks to delete.`
+        type = `error` ).
+      RETURN.
+    ENDIF.
 
-    LOOP AT mt_locks INTO DATA(ls_lock) WHERE selkz = abap_true.
-      APPEND VALUE z2ui5_cl_lock_context=>ty_s_lock(
-        lock_object = ls_lock-gname
-        argument    = ls_lock-garg
-        mode        = ls_lock-gmode
-        user        = ls_lock-guname
-        client      = ls_lock-gclient
-        owner       = ls_lock-gusr
-        owner_vb    = ls_lock-gusrvb
-      ) TO lt_lock.
-      lv_count = lv_count + 1.
+    " only the positions of the selected rows come from the browser, the
+    " entries themselves from the server-side copy
+    DATA lt_lock  TYPE z2ui5_cl_lock_context=>ty_t_lock.
+    DATA lt_index TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+
+    LOOP AT mt_locks TRANSPORTING NO FIELDS WHERE selkz = abap_true.
+      DATA(lv_index) = sy-tabix.
+      " highest position first, so a deletion below keeps the next valid
+      INSERT lv_index INTO lt_index INDEX 1.
+      READ TABLE mt_locks_read INDEX lv_index INTO DATA(ls_lock).
+      APPEND ls_lock TO lt_lock.
     ENDLOOP.
 
     IF lt_lock IS INITIAL.
@@ -220,105 +238,82 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    IF z2ui5_cl_lock_context=>lock_delete_entries( lt_lock ) = abap_true.
-      DELETE mt_locks WHERE selkz = abap_true.
-      mo_client->message_toast_display( |{ lv_count } lock(s) deleted.| ).
-    ELSE.
+    IF z2ui5_cl_lock_context=>lock_delete_entries( lt_lock ) = abap_false.
       mo_client->message_box_display(
         text = `Lock deletion failed.`
         type = `error` ).
+      RETURN.
     ENDIF.
+
+    LOOP AT lt_index INTO lv_index.
+      DELETE mt_locks INDEX lv_index.
+      DELETE mt_locks_read INDEX lv_index.
+    ENDLOOP.
+    mo_client->message_toast_display( |{ lines( lt_lock ) } lock(s) deleted.| ).
 
   ENDMETHOD.
 
 
   METHOD check_auth_display.
 
-    AUTHORITY-CHECK OBJECT 'S_ADMI_FCD'
-      ID 'S_ADMI_FCD' FIELD 'ENQ'.
-    IF sy-subrc = 0.
-      rv_ok = abap_true.
-    ENDIF.
-
+    " S_ADMI_FCD has no ACTVT - the empty activity checks the field alone.
     " ENQA implicitly grants display rights too.
-    IF rv_ok = abap_false.
-      AUTHORITY-CHECK OBJECT 'S_ADMI_FCD'
-        ID 'S_ADMI_FCD' FIELD 'ENQA'.
-      IF sy-subrc = 0.
-        rv_ok = abap_true.
-      ENDIF.
-    ENDIF.
+    rv_ok = xsdbool( z2ui5_cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
+                                                        field    = `S_ADMI_FCD`
+                                                        value    = `ENQ`
+                                                        activity = `` ) = abap_true
+                  OR check_auth_admin( ) = abap_true ).
 
   ENDMETHOD.
 
 
   METHOD check_auth_admin.
 
-    AUTHORITY-CHECK OBJECT 'S_ADMI_FCD'
-      ID 'S_ADMI_FCD' FIELD 'ENQA'.
-    IF sy-subrc = 0.
-      rv_ok = abap_true.
-    ENDIF.
+    rv_ok = z2ui5_cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
+                                               field    = `S_ADMI_FCD`
+                                               value    = `ENQA`
+                                               activity = `` ).
 
   ENDMETHOD.
 
 
   METHOD load_suggestions.
 
-    " Lock table names that belong to SAP enqueue objects (e.g., MARA, VBAK)
-    TYPES:
-      BEGIN OF ty_lock_table,
-        tabname  TYPE dd26s-tabname,
-        viewname TYPE dd25l-viewname,
-      END OF ty_lock_table.
-    DATA lt_lock_tables TYPE STANDARD TABLE OF ty_lock_table WITH DEFAULT KEY.
-    SELECT DISTINCT s~tabname, l~viewname
-      FROM dd26s AS s
-      INNER JOIN dd25l AS l ON l~viewname = s~viewname
-      WHERE l~aggtype = 'E'
-      ORDER BY s~tabname, l~viewname
-      INTO TABLE @lt_lock_tables
-      UP TO 500 ROWS.
-
-    mt_lock_objects = VALUE #( FOR ls_lock_table IN lt_lock_tables
-      ( value = ls_lock_table-tabname
-        descr = ls_lock_table-viewname ) ).
-
-    DATA ls_suggestion TYPE ty_suggestion.
-
-    " SAP clients from T000
-    TYPES:
-      BEGIN OF ty_client,
-        mandt TYPE t000-mandt,
-        mtext TYPE t000-mtext,
-      END OF ty_client.
-    DATA lt_clients TYPE STANDARD TABLE OF ty_client WITH DEFAULT KEY.
-    DATA ls_client  TYPE ty_client.
-    SELECT mandt, mtext
-      FROM t000
-      INTO TABLE @lt_clients.
-
+    CLEAR mt_lock_objects.
     CLEAR mt_clients.
-    LOOP AT lt_clients INTO ls_client.
-      ls_suggestion-value = ls_client-mandt.
-      ls_suggestion-descr = ls_client-mtext.
-      APPEND ls_suggestion TO mt_clients.
-    ENDLOOP.
-
-    " Active SAP users (limited set)
-    DATA lt_users TYPE STANDARD TABLE OF usr02-bname WITH DEFAULT KEY.
-    DATA lv_user  TYPE usr02-bname.
-    SELECT bname
-      FROM usr02
-      INTO TABLE @lt_users
-      UP TO 200 ROWS.
-
     CLEAR mt_users.
-    CLEAR ls_suggestion.
-    LOOP AT lt_users INTO lv_user.
-      ls_suggestion-value = lv_user.
-      APPEND ls_suggestion TO mt_users.
-    ENDLOOP.
+
+    " the tables of the lock objects (e.g. MARA, VBAK) - SEQG3-GNAME, which
+    " the lock object filter compares with, is the table name
+    TRY.
+        DATA(lt_objects) = z2ui5_cl_lock_context=>lock_get_objects( max_rows = 500 ).
+        LOOP AT lt_objects INTO DATA(ls_object) WHERE tabname IS NOT INITIAL.
+          INSERT VALUE #( value = ls_object-tabname
+                          descr = ls_object-name ) INTO TABLE mt_lock_objects.
+        ENDLOOP.
+        SORT mt_lock_objects BY value descr.
+        DELETE ADJACENT DUPLICATES FROM mt_lock_objects COMPARING value descr.
+      CATCH z2ui5_cx_lock_error.
+        " a suggestion list stays empty - the filter works without it
+        CLEAR mt_lock_objects.
+    ENDTRY.
+
+    TRY.
+        mt_clients = VALUE #( FOR ls_client IN z2ui5_cl_lock_context=>sys_get_clients( )
+          ( value = ls_client-client
+            descr = ls_client-text ) ).
+      CATCH z2ui5_cx_lock_error.
+        CLEAR mt_clients.
+    ENDTRY.
+
+    " users that can log on (not locked, within their validity)
+    TRY.
+        mt_users = VALUE #( FOR ls_user IN z2ui5_cl_lock_context=>user_get_list( max_rows = 200 )
+          ( value = ls_user-name
+            descr = ls_user-full_name ) ).
+      CATCH z2ui5_cx_lock_error.
+        CLEAR mt_users.
+    ENDTRY.
 
   ENDMETHOD.
 
