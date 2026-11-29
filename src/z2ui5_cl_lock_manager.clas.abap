@@ -5,7 +5,9 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
     TYPES:
       BEGIN OF ty_param,
         name  TYPE char30,
-        " optional: without it the type is read from the lock module's interface
+        " not used for the call any more: every value is typed like the lock
+        " module's parameter of the same name (its interface); kept so that
+        " callers and the registry z2ui5_t_06 stay as they are
         type  TYPE char50,
         value TYPE char200,
       END OF ty_param,
@@ -110,13 +112,6 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
   PRIVATE SECTION.
 
-    TYPES:
-      BEGIN OF ty_interface,
-        parameter TYPE c LENGTH 30,
-        structure TYPE c LENGTH 132,
-      END OF ty_interface,
-      ty_interfaces TYPE STANDARD TABLE OF ty_interface WITH DEFAULT KEY.
-
     CONSTANTS c_guard_key TYPE c LENGTH 12 VALUE 'LOCK_HANDLER'.
 
     CLASS-METHODS:
@@ -159,21 +154,6 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
         RETURNING
           VALUE(rv_success) TYPE abap_bool,
 
-      " the message of a failed lock module call, from sy-msg*
-      call_message
-        IMPORTING
-          iv_function   TYPE clike
-          iv_subrc      TYPE sy-subrc
-        RETURNING
-          VALUE(rv_msg) TYPE string,
-
-      create_value
-        IMPORTING
-          iv_type         TYPE clike
-          iv_value        TYPE any
-        RETURNING
-          VALUE(rr_value) TYPE REF TO data,
-
       " the generated module of an active lock object: ENQUEUE_<object> or
       " DEQUEUE_<object>, /<ns>/ENQUEUE_<object> in a namespace
       is_lock_function
@@ -183,11 +163,15 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
         RETURNING
           VALUE(rv_valid) TYPE abap_bool,
 
-      to_dequeue
+      " the MODE_<table> parameters of a lock module, one per base table of
+      " its lock object, each with the lock mode
+      mode_params
         IMPORTING
-          iv_function        TYPE clike
+          iv_function      TYPE clike
+          iv_enqueue       TYPE abap_bool
+          iv_mode          TYPE char1
         RETURNING
-          VALUE(rv_function) TYPE char30,
+          VALUE(rt_params) TYPE z2ui5_cl_lock_context=>ty_t_lock_param,
 
       is_compatible
         IMPORTING
@@ -215,11 +199,16 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
       guard_unlock,
 
+      " the parameters of ENQUEUE_E_TABLE / DEQUEUE_E_TABLE for the guard
+      guard_params
+        RETURNING
+          VALUE(rt_params) TYPE z2ui5_cl_lock_context=>ty_t_lock_param,
+
       " the registry table's name, read from its type - a namespace rename
       " rewrites the type, never a literal
       registry_name
         RETURNING
-          VALUE(rv_name) TYPE rstable-tabname,
+          VALUE(rv_name) TYPE string,
 
       is_handler_running
         RETURNING
@@ -252,9 +241,13 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
         RETURNING
           VALUE(rv_req_id) TYPE guid_32,
 
+      " abap_false when the event could not be raised - the request then
+      " waits for a handler that is started otherwise, or times out
       raise_event
         IMPORTING
-          iv_client_dependent TYPE abap_bool,
+          iv_client_dependent TYPE abap_bool
+        RETURNING
+          VALUE(rv_raised)    TYPE abap_bool,
 
       wait_for_result
         IMPORTING
@@ -479,7 +472,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
        AND lv_kernel = abap_true.
       " the requester stopped waiting and withdrew the request meanwhile -
       " nobody knows about this lock, so it must not stay
-      call_lock_function( iv_function = to_dequeue( is_req-function )
+      call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_req-function )
                           iv_req_id   = is_req-req_id
                           iv_mode     = is_req-lock_mode
                           iv_enqueue  = abap_false ).
@@ -644,7 +637,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
       INTO @DATA(lv_shared). "#EC CI_NOORDER
 
     IF lv_shared = abap_false.
-      call_lock_function( iv_function = to_dequeue( is_holder-function )
+      call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
                           iv_req_id   = is_holder-req_id
                           iv_mode     = is_holder-lock_mode
                           iv_enqueue  = abap_false ).
@@ -661,7 +654,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
           AND status    = @c_status_active
         INTO @DATA(lv_optimistic). "#EC CI_NOORDER
       IF lv_optimistic = abap_false.
-        call_lock_function( iv_function = to_dequeue( is_holder-function )
+        call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
                             iv_req_id   = is_holder-req_id
                             iv_mode     = c_mode_optimistic
                             iv_enqueue  = abap_false ).
@@ -740,15 +733,10 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
 
   METHOD call_lock_function.
 
-    DATA lt_bind      TYPE abap_func_parmbind_tab.
-    DATA lt_exception TYPE abap_func_excpbind_tab.
-    DATA lt_interface TYPE ty_interfaces.
-    DATA ls_interface TYPE ty_interface.
-    DATA lv_type      TYPE string.
-    DATA lv_subrc     TYPE sy-subrc.
+    DATA lt_param TYPE z2ui5_cl_lock_context=>ty_t_lock_param.
 
     CLEAR ev_msg.
-    DATA(lv_function) = CONV char30( to_upper( iv_function ) ).
+    DATA(lv_function) = to_upper( condense( iv_function ) ).
 
     " the name comes from the request and the module runs as the background
     " user - nothing but the lock module of a lock object is called
@@ -761,159 +749,97 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
     ENDIF.
 
     " the parameters are always the ones the lock was taken with, so a
-    " release or a recovery hits exactly the same lock argument
-    SELECT name, type, value FROM z2ui5_t_06
+    " release or a recovery hits exactly the same lock argument; the context
+    " types each value like the module's parameter - a string where
+    " VBAK-VBELN is expected fails the call
+    SELECT name, value FROM z2ui5_t_06
       WHERE req_id = @iv_req_id
-      INTO TABLE @DATA(lt_params).
+      INTO TABLE @DATA(lt_values).
+    LOOP AT lt_values INTO DATA(ls_value).
+      INSERT VALUE #( name  = to_upper( condense( ls_value-name ) )
+                      value = ls_value-value ) INTO TABLE lt_param.
+    ENDLOOP.
 
-    " the interface says which parameters exist and how each one is typed
-    SELECT parameter, structure FROM fupararef
-      WHERE funcname  = @lv_function
-        AND r3state   = 'A'
-        AND paramtype = 'I'
-      INTO TABLE @lt_interface.
+    INSERT LINES OF mode_params( iv_function = lv_function
+                                 iv_enqueue  = iv_enqueue
+                                 iv_mode     = iv_mode ) INTO TABLE lt_param.
+
+    IF iv_enqueue = abap_true.
+      " _SCOPE = 1: the lock belongs to this session alone and is not
+      " handed to an update task - with the default 2 the next COMMIT
+      " WORK would release it
+      INSERT VALUE #( name  = `_SCOPE`
+                      value = `1` ) INTO TABLE lt_param.
+      " _WAIT = X: on a collision the kernel retries for a while before
+      " it gives up
+      IF iv_wait = abap_true.
+        INSERT VALUE #( name  = `_WAIT`
+                        value = abap_true ) INTO TABLE lt_param.
+      ENDIF.
+    ENDIF.
+
+    z2ui5_cl_lock_context=>lock_call_function(
+      EXPORTING
+        val     = lv_function
+        t_param = lt_param
+      IMPORTING
+        result  = rv_success
+        message = ev_msg ).
+
+  ENDMETHOD.
+
+
+  METHOD mode_params.
+
+    DATA lt_name TYPE z2ui5_cl_lock_context=>ty_t_range.
+
+    " the lock object is the module name without ENQUEUE_ / DEQUEUE_ -
+    " /ABC/ENQUEUE_EZOBJ locks with the object /ABC/EZOBJ
+    INSERT VALUE #( sign   = `I`
+                    option = `EQ`
+                    low    = replace( val  = to_upper( condense( iv_function ) )
+                                      sub  = COND string( WHEN iv_enqueue = abap_true
+                                                          THEN `ENQUEUE_`
+                                                          ELSE `DEQUEUE_` )
+                                      with = `` ) ) INTO TABLE lt_name.
 
     TRY.
-
-        LOOP AT lt_params INTO DATA(ls_param).
-          DATA(lv_name) = CONV char30( to_upper( condense( ls_param-name ) ) ).
-          " a key field must reach the module in its own type - a string
-          " where VBAK-VBELN is expected fails the call
-          lv_type = ls_param-type.
-          IF lv_type IS INITIAL.
-            READ TABLE lt_interface INTO ls_interface WITH KEY parameter = lv_name.
-            IF sy-subrc = 0.
-              lv_type = ls_interface-structure.
-            ENDIF.
-          ENDIF.
-          INSERT VALUE #( name  = lv_name
-                          kind  = abap_func_exporting
-                          value = create_value( iv_type  = lv_type
-                                                iv_value = ls_param-value ) ) INTO TABLE lt_bind.
-        ENDLOOP.
-
-        " one MODE_<table> parameter per base table of the lock object
-        LOOP AT lt_interface INTO ls_interface WHERE parameter CP 'MODE_*'.
-          INSERT VALUE #( name  = ls_interface-parameter
-                          kind  = abap_func_exporting
-                          value = create_value( iv_type  = `CHAR1`
-                                                iv_value = iv_mode ) ) INTO TABLE lt_bind.
-        ENDLOOP.
-
-        IF iv_enqueue = abap_true.
-          " _SCOPE = 1: the lock belongs to this session alone and is not
-          " handed to an update task - with the default 2 the next COMMIT
-          " WORK would release it
-          IF line_exists( lt_interface[ parameter = '_SCOPE' ] ).
-            INSERT VALUE #( name  = '_SCOPE'
-                            kind  = abap_func_exporting
-                            value = create_value( iv_type  = `CHAR1`
-                                                  iv_value = '1' ) ) INTO TABLE lt_bind.
-          ENDIF.
-          " _WAIT = X: on a collision the kernel retries for a while before
-          " it gives up
-          IF iv_wait = abap_true AND line_exists( lt_interface[ parameter = '_WAIT' ] ).
-            INSERT VALUE #( name  = '_WAIT'
-                            kind  = abap_func_exporting
-                            value = create_value( iv_type  = `CHAR1`
-                                                  iv_value = abap_true ) ) INTO TABLE lt_bind.
-          ENDIF.
-          INSERT VALUE #( name = 'FOREIGN_LOCK'   value = 1 ) INTO TABLE lt_exception.
-          INSERT VALUE #( name = 'SYSTEM_FAILURE' value = 2 ) INTO TABLE lt_exception.
-        ENDIF.
-        INSERT VALUE #( name = 'OTHERS' value = 3 ) INTO TABLE lt_exception.
-
-        CALL FUNCTION lv_function
-          PARAMETER-TABLE lt_bind
-          EXCEPTION-TABLE lt_exception.
-        lv_subrc = sy-subrc.
-
-        rv_success = xsdbool( lv_subrc = 0 ).
-        IF rv_success = abap_false.
-          ev_msg = call_message( iv_function = lv_function
-                                 iv_subrc    = lv_subrc ).
-        ENDIF.
-
-      CATCH cx_root INTO DATA(lx_error).
-        ev_msg = |{ lv_function }: { lx_error->get_text( ) }|.
+        DATA(lt_objects) = z2ui5_cl_lock_context=>lock_get_objects( t_name   = lt_name
+                                                                     max_rows = 0 ).
+      CATCH z2ui5_cx_lock_error.
+        " without them the module takes the lock in its default mode
+        CLEAR lt_objects.
     ENDTRY.
 
-  ENDMETHOD.
-
-
-  METHOD call_message.
-
-    IF iv_subrc = 1.
-      " the kernel names the holder in the first message variable
-      rv_msg = |Locked by { sy-msgv1 }|.
-    ELSEIF sy-msgid IS NOT INITIAL.
-      MESSAGE ID sy-msgid TYPE 'E' NUMBER sy-msgno
-        WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO rv_msg.
-    ELSE.
-      rv_msg = |{ iv_function } failed with sy-subrc { iv_subrc }|.
-    ENDIF.
-
-  ENDMETHOD.
-
-
-  METHOD create_value.
-
-    FIELD-SYMBOLS <lv_value> TYPE any.
-
-    IF iv_type IS INITIAL.
-      CREATE DATA rr_value TYPE string.
-    ELSE.
-      TRY.
-          CREATE DATA rr_value TYPE (iv_type).
-        CATCH cx_sy_create_data_error.
-          CREATE DATA rr_value TYPE string.
-      ENDTRY.
-    ENDIF.
-
-    ASSIGN rr_value->* TO <lv_value>.
-    <lv_value> = iv_value.
+    LOOP AT lt_objects INTO DATA(ls_object) WHERE tabname IS NOT INITIAL.
+      INSERT VALUE #( name  = |MODE_{ ls_object-tabname }|
+                      value = iv_mode ) INTO TABLE rt_params.
+    ENDLOOP.
 
   ENDMETHOD.
 
 
   METHOD is_lock_function.
 
-    DATA lv_function  TYPE string.
-    DATA lv_namespace TYPE string.
-    DATA lv_object    TYPE string.
-    DATA lv_viewname  TYPE dd25l-viewname.
+    DATA(lv_function) = to_upper( condense( iv_function ) ).
 
-    lv_function = to_upper( condense( iv_function ) ).
+    " the module name behind the namespace decides enqueue or dequeue
+    DATA(lv_module) = lv_function.
+    IF strlen( lv_function ) > 1 AND lv_function(1) = `/`.
+      lv_module = substring_after( val = substring( val = lv_function
+                                                    off = 1 )
+                                   sub = `/` ).
+    ENDIF.
+
     IF iv_enqueue = abap_true.
-      FIND REGEX `^(/[^/]+/)?ENQUEUE_(\S+)$` IN lv_function SUBMATCHES lv_namespace lv_object.
+      rv_valid = xsdbool( lv_module CP `ENQUEUE_*` ).
     ELSE.
-      FIND REGEX `^(/[^/]+/)?DEQUEUE_(\S+)$` IN lv_function SUBMATCHES lv_namespace lv_object.
-    ENDIF.
-    IF sy-subrc <> 0.
-      RETURN.
+      rv_valid = xsdbool( lv_module CP `DEQUEUE_*` ).
     ENDIF.
 
-    " a name longer than a lock object name must not match a shorter one
-    DATA(lv_name) = lv_namespace && lv_object.
-    lv_viewname = lv_name.
-    IF lv_viewname <> lv_name.
-      RETURN.
+    IF rv_valid = abap_true.
+      rv_valid = z2ui5_cl_lock_context=>lock_check_function( lv_function ).
     ENDIF.
-
-    SELECT SINGLE @abap_true FROM dd25l
-      WHERE viewname = @lv_viewname
-        AND aggtype  = 'E'
-        AND as4local = 'A'
-      INTO @rv_valid. "#EC CI_NOORDER
-
-  ENDMETHOD.
-
-
-  METHOD to_dequeue.
-
-    rv_function = replace( val  = to_upper( iv_function )
-                           sub  = `ENQUEUE_`
-                           with = `DEQUEUE_` ).
 
   ENDMETHOD.
 
@@ -964,24 +890,32 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
     " One handler per client. The guard is an ordinary exclusive lock on the
     " registry table, so a second job started by the same event sees it and
     " stops - and so can a web request that wants to know whether to raise
-    " the event at all.
-    " typed like the module's parameters - a static call checks them too
-    DATA lv_tabname TYPE rstable-tabname.
-    DATA lv_varkey  TYPE rstable-varkey.
-    lv_tabname = registry_name( ).
-    lv_varkey  = |{ sy-mandt }{ c_guard_key }|.
-
-    CALL FUNCTION 'ENQUEUE_E_TABLE'
+    " the event at all. subrc 1: someone else holds it.
+    z2ui5_cl_lock_context=>lock_call_function(
       EXPORTING
-        mode_rstable   = 'E'
-        tabname        = lv_tabname
-        varkey         = lv_varkey
-        _scope         = '1'
-      EXCEPTIONS
-        foreign_lock   = 1
-        system_failure = 2
-        OTHERS         = 3.
-    rv_subrc = sy-subrc.
+        val     = `ENQUEUE_E_TABLE`
+        t_param = guard_params( )
+      IMPORTING
+        subrc   = rv_subrc ).
+
+  ENDMETHOD.
+
+
+  METHOD guard_unlock.
+
+    z2ui5_cl_lock_context=>lock_call_function( val     = `DEQUEUE_E_TABLE`
+                                               t_param = guard_params( ) ).
+
+  ENDMETHOD.
+
+
+  METHOD guard_params.
+
+    rt_params = VALUE #(
+      ( name = `MODE_RSTABLE` value = `E` )
+      ( name = `TABNAME`      value = registry_name( ) )
+      ( name = `VARKEY`       value = |{ sy-mandt }{ c_guard_key }| )
+      ( name = `_SCOPE`       value = `1` ) ).
 
   ENDMETHOD.
 
@@ -990,23 +924,6 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
 
     DATA ls_registry TYPE z2ui5_t_05.
     rv_name = cl_abap_typedescr=>describe_by_data( ls_registry )->get_relative_name( ).
-
-  ENDMETHOD.
-
-
-  METHOD guard_unlock.
-
-    DATA lv_tabname TYPE rstable-tabname.
-    DATA lv_varkey  TYPE rstable-varkey.
-    lv_tabname = registry_name( ).
-    lv_varkey  = |{ sy-mandt }{ c_guard_key }|.
-
-    CALL FUNCTION 'DEQUEUE_E_TABLE'
-      EXPORTING
-        mode_rstable = 'E'
-        tabname      = lv_tabname
-        varkey       = lv_varkey
-        _scope       = '1'.
 
   ENDMETHOD.
 
@@ -1030,9 +947,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
 
   METHOD write_request.
 
-    CALL FUNCTION 'GUID_CREATE'
-      IMPORTING
-        ev_guid_32 = rv_req_id.
+    rv_req_id = z2ui5_cl_lock_context=>uuid_get_c32( ).
 
     DATA(ls_req) = VALUE z2ui5_t_05(
       req_id     = rv_req_id
@@ -1080,11 +995,14 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
       ELSE 'LOCK_HANDLER'
     ).
 
-    CALL FUNCTION 'BP_EVENT_RAISE'
-      EXPORTING
-        eventid = lv_event
-      EXCEPTIONS
-        OTHERS  = 1.
+    " a failure stays without consequence, as with BP_EVENT_RAISE before:
+    " the request then waits for a handler started otherwise, or times out
+    TRY.
+        z2ui5_cl_lock_context=>job_event_raise( lv_event ).
+        rv_raised = abap_true.
+      CATCH z2ui5_cx_lock_error.
+        rv_raised = abap_false.
+    ENDTRY.
 
   ENDMETHOD.
 
