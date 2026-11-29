@@ -1,6 +1,6 @@
 {
   "master": "abap-util/abap-util",
-  "commit": "b3c71a75f4de0c2b3ee00cbd6d57fc6269bebc8e",
+  "commit": "cfc30f73f0a22a244e2eda6e08f976aea8191925",
   "rename": [
     ["z2ui5_cl_lock_context", "zabaputil_cl_util_context"],
     ["z2ui5_cx_lock_error", "zabaputil_cx_util_error"]
