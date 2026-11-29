@@ -167,27 +167,16 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    " explicit loops, not VALUE #( FOR ... ): the 702 downport cannot rewrite
-    " the LOOP ... INTO DATA( ) it turns a FOR into
-    DATA ls_lock LIKE LINE OF lt_locks.
-    DATA ls_row  LIKE LINE OF mt_locks.
-    CLEAR mt_locks.
-    LOOP AT lt_locks INTO ls_lock.
-      IF lines( mt_locks ) >= c_max_locks.
-        EXIT.
-      ENDIF.
-      CLEAR ls_row.
-      ls_row-gname   = ls_lock-lock_object.
-      ls_row-garg    = ls_lock-argument.
-      ls_row-guname  = ls_lock-user.
-      ls_row-gmode   = ls_lock-mode.
-      ls_row-gclient = ls_lock-client.
-      ls_row-gtdate  = ls_lock-date.
-      ls_row-gttime  = ls_lock-time.
-      ls_row-gusr    = ls_lock-owner.
-      ls_row-gusrvb  = ls_lock-owner_vb.
-      APPEND ls_row TO mt_locks.
-    ENDLOOP.
+    mt_locks = VALUE #( FOR ls_lock IN lt_locks TO c_max_locks
+      ( gname   = ls_lock-lock_object
+        garg    = ls_lock-argument
+        guname  = ls_lock-user
+        gmode   = ls_lock-mode
+        gclient = ls_lock-client
+        gtdate  = ls_lock-date
+        gttime  = ls_lock-time
+        gusr    = ls_lock-owner
+        gusrvb  = ls_lock-owner_vb ) ).
 
     IF lines( lt_locks ) > c_max_locks.
       mo_client->message_box_display(
@@ -283,8 +272,6 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
         viewname TYPE dd25l-viewname,
       END OF ty_lock_table.
     DATA lt_lock_tables TYPE STANDARD TABLE OF ty_lock_table WITH DEFAULT KEY.
-    " ORDER BY keeps UP TO downportable: without it the 702 downport leaves
-    " the statement half rewritten
     SELECT DISTINCT s~tabname, l~viewname
       FROM dd26s AS s
       INNER JOIN dd25l AS l ON l~viewname = s~viewname
@@ -293,16 +280,11 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       INTO TABLE @lt_lock_tables
       UP TO 500 ROWS.
 
-    " explicit loops, not VALUE #( FOR ... ): the 702 downport cannot rewrite
-    " the LOOP ... INTO DATA( ) it turns a FOR into
-    DATA ls_suggestion  TYPE ty_suggestion.
-    DATA ls_lock_table  LIKE LINE OF lt_lock_tables.
-    CLEAR mt_lock_objects.
-    LOOP AT lt_lock_tables INTO ls_lock_table.
-      ls_suggestion-value = ls_lock_table-tabname.
-      ls_suggestion-descr = ls_lock_table-viewname.
-      APPEND ls_suggestion TO mt_lock_objects.
-    ENDLOOP.
+    mt_lock_objects = VALUE #( FOR ls_lock_table IN lt_lock_tables
+      ( value = ls_lock_table-tabname
+        descr = ls_lock_table-viewname ) ).
+
+    DATA ls_suggestion TYPE ty_suggestion.
 
     " SAP clients from T000
     TYPES:
