@@ -276,6 +276,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       FROM dd26s AS s
       INNER JOIN dd25l AS l ON l~viewname = s~viewname
       WHERE l~aggtype = 'E'
+      ORDER BY s~tabname, l~viewname
       INTO TABLE @lt_lock_tables
       UP TO 500 ROWS.
 
