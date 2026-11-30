@@ -1,6 +1,6 @@
 {
   "master": "abap-util/abap-util",
-  "commit": "cab3fbe2977f9ee17a69c25773df4bc815683662",
+  "commit": "7a5fb6ef726d5dc45cb2fe074285eb3b65cc9dd6",
   "rename": [
     [
       "z2ui5_cl_lock_context",
