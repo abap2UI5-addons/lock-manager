@@ -46,7 +46,7 @@ What it is not:
 
 **Requirements**
 
-- Standard ABAP 7.50 or higher; NetWeaver 7.02 with the downported branch `702`
+- Standard ABAP 7.50 or higher; NetWeaver 7.02 - 7.40 with the downported branch `702`
 - [abap2UI5](https://github.com/abap2UI5/abap2UI5)
 - a background user that may set the locks you request, and one background
   work process while any lock is held (see [Limitations](#limitations))
