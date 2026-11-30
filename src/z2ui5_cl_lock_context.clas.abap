@@ -2648,7 +2648,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
           ENDIF.
           IF lv_base CP `DEQUEUE_*`.
             " _WAIT is a parameter of the enqueue only
-            DELETE lt_extra WHERE name = `_WAIT`.
+            DELETE lt_extra WHERE name = CONV abap_parmname( `_WAIT` ).
           ENDIF.
           DATA(lo_lock) = dyn_call_obj( class_name = `CL_ABAP_LOCK_OBJECT_FACTORY`
                                         name       = `GET_INSTANCE`
