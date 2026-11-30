@@ -33,6 +33,11 @@ CLASS z2ui5_cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
       on_execute,
       on_refresh,
       on_clear,
+      " appends the answer of one action to the message strip - one error
+      " among several actions makes the whole strip an error
+      add_result
+        IMPORTING iv_action TYPE string
+                  is_result TYPE z2ui5_cl_lock_manager=>ty_result,
       build_view
         IMPORTING io_client TYPE REF TO z2ui5_if_client.
 
@@ -67,7 +72,17 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
            mt_sm12, mt_entries.
     mv_msg_type = `Information`.
 
-    IF mv_vbeln IS INITIAL.
+    IF mv_lock = abap_false AND mv_promote = abap_false AND mv_unlock = abap_false
+       AND mv_read_sm12 = abap_false AND mv_read_ztab = abap_false.
+      mv_msg_type    = 'Warning'.
+      mv_msg_text    = 'Please select at least one action'.
+      mv_msg_visible = abap_true.
+      RETURN.
+    ENDIF.
+
+    " lock, promote and unlock work on a sales order - the two reads do not
+    IF mv_vbeln IS INITIAL
+       AND ( mv_lock = abap_true OR mv_promote = abap_true OR mv_unlock = abap_true ).
       mv_msg_type    = 'Error'.
       mv_msg_text    = 'Please enter a Sales Order number'.
       mv_msg_visible = abap_true.
@@ -76,14 +91,8 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
 
     " the input carries no conversion exit: 4711 must lock 0000004711, the
     " argument VA02 locks - not a key no sales order has
-    mv_vbeln = |{ mv_vbeln ALPHA = IN }|.
-
-    IF mv_lock = abap_false AND mv_promote = abap_false AND mv_unlock = abap_false
-       AND mv_read_sm12 = abap_false AND mv_read_ztab = abap_false.
-      mv_msg_type    = 'Warning'.
-      mv_msg_text    = 'Please select at least one action'.
-      mv_msg_visible = abap_true.
-      RETURN.
+    IF mv_vbeln IS NOT INITIAL.
+      mv_vbeln = |{ mv_vbeln ALPHA = IN }|.
     ENDIF.
 
     DATA(lt_params) = VALUE z2ui5_cl_lock_manager=>ty_params( (
@@ -102,9 +111,8 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
         it_params   = lt_params
         iv_mode     = mv_mode
       ).
-      mv_msg_type    = ls_result-msg_type.
-      mv_msg_text    = |Lock ({ mv_mode }): { ls_result-msg_desc }|.
-      mv_msg_visible = abap_true.
+      add_result( iv_action = |Lock ({ mv_mode })|
+                  is_result = ls_result ).
     ENDIF.
 
     " Promote - turns an optimistic lock into an exclusive one right before
@@ -115,23 +123,20 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
       ).
-      mv_msg_type    = ls_result-msg_type.
-      mv_msg_text    = |Promote: { ls_result-msg_desc }|.
-      mv_msg_visible = abap_true.
+      add_result( iv_action = `Promote`
+                  is_result = ls_result ).
     ENDIF.
 
-    " Unlock
+    " Unlock - object type and key are enough: the handler releases with the
+    " module and parameters the lock was taken with
     IF mv_unlock = abap_true.
       ls_result = z2ui5_cl_lock_manager=>request(
-        iv_function = 'DEQUEUE_EVVBAKE'
         iv_process  = z2ui5_cl_lock_manager=>c_process_dequeue
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
-        it_params   = lt_params
       ).
-      mv_msg_type    = ls_result-msg_type.
-      mv_msg_text    = |Unlock: { ls_result-msg_desc }|.
-      mv_msg_visible = abap_true.
+      add_result( iv_action = `Unlock`
+                  is_result = ls_result ).
     ENDIF.
 
     " Read SM12
@@ -143,6 +148,19 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
     IF mv_read_ztab = abap_true.
       mt_entries = z2ui5_cl_lock_manager=>read_lock_requests( ).
     ENDIF.
+
+  ENDMETHOD.
+
+
+  METHOD add_result.
+
+    mv_msg_text = COND #( WHEN mv_msg_text IS INITIAL
+                          THEN |{ iv_action }: { is_result-msg_desc }|
+                          ELSE |{ mv_msg_text } \| { iv_action }: { is_result-msg_desc }| ).
+    IF mv_msg_type <> `Error`.
+      mv_msg_type = is_result-msg_type.
+    ENDIF.
+    mv_msg_visible = abap_true.
 
   ENDMETHOD.
 
@@ -264,7 +282,6 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
         )->a( n = `selected` v = io_client->_bind( mv_read_ztab ) ).
 
     " -- Message Strip -----------------------------------------
-    " abap2ui5lint-disable-next-line unresolved-attribute-value -- mv_msg_type only ever holds Error, Warning, Information or Success, set here and in z2ui5_cl_lock_manager
     lo_page->tag( `MessageStrip`
         )->a( n = `text` v = io_client->_bind( mv_msg_text )
         )->a( n = `type` v = io_client->_bind( mv_msg_type )

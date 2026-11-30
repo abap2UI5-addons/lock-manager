@@ -46,7 +46,7 @@ What it is not:
 
 **Requirements**
 
-- Standard ABAP 7.50 or higher; NetWeaver 7.02 with the downported branch `702`
+- Standard ABAP 7.50 or higher; NetWeaver 7.02 - 7.40 with the downported branch `702`
 - [abap2UI5](https://github.com/abap2UI5/abap2UI5)
 - a background user that may set the locks you request, and one background
   work process while any lock is held (see [Limitations](#limitations))
@@ -249,7 +249,7 @@ Because the kernel lock now lives in the handler's session, it survives the end 
 Two details make this hold together:
 
 - **`_SCOPE = 1`.** The handler commits after every request so the waiting web session sees the answer. With the default `_SCOPE = 2` that `COMMIT WORK` would hand the lock to the (empty) update task, which releases it immediately. With `_SCOPE = 1` the lock stays with the handler's session until it is dequeued.
-- **Typed key fields.** Parameters travel through a database table as text. Before the call the handler converts each value into the type the lock module declares — taken from `ty_param-type` if you give one (`VBAK-VBELN`), otherwise read from the module's interface. A plain string where `VBAK-VBELN` is expected would make the call fail.
+- **Typed key fields.** Parameters travel through a database table as text. Before the call the handler converts each value into the type the lock module declares, read from the module's interface (`ty_param-type` is stored, but no longer used for the call). A plain string where `VBAK-VBELN` is expected would make the call fail.
 
 ### 4. The registry: who really holds the lock
 
