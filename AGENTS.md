@@ -79,6 +79,12 @@ match: run the script without `--report` at that commit and it fails on any
 difference that is not named under `settled` or `own`. After a refresh, set
 `commit` to the commit the copies were taken from.
 
+**The rule, both ways: a fix never lives in one place only.** A fix or a method
+made in a copy here goes up into abap-util, and the copies here take abap-util's
+current state. The job `sync` of `ci` runs the script at the manifest's commit on
+every pull request and fails on a change that was not synced back; abap-util's
+workflow `consumers` fails while the copies here are behind its `main`.
+
 ## Dependencies
 
 - [abap2UI5](https://github.com/abap2UI5/abap2UI5) — the framework
