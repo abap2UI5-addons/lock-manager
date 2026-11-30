@@ -120,14 +120,13 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
       mv_msg_visible = abap_true.
     ENDIF.
 
-    " Unlock
+    " Unlock - object type and key are enough: the handler releases with the
+    " module and parameters the lock was taken with
     IF mv_unlock = abap_true.
       ls_result = z2ui5_cl_lock_manager=>request(
-        iv_function = 'DEQUEUE_EVVBAKE'
         iv_process  = z2ui5_cl_lock_manager=>c_process_dequeue
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
-        it_params   = lt_params
       ).
       mv_msg_type    = ls_result-msg_type.
       mv_msg_text    = |Unlock: { ls_result-msg_desc }|.
