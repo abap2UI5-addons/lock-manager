@@ -121,7 +121,7 @@ pinned by commit in the `uses:` lines and moved by `bump-deps`):
 * `ci-702` - on every push to `main` `npm run auto_downport`, a force-push
   to the branch `702`, then abaplint on that branch
   (`.github/abaplint/abap_702.jsonc`). Never commit to `702` by hand.
-* `build-rename` (manual), `deploy-pages`, `bump-deps` (monthly; the
+* `build-rename` (manual), `bump-deps` (monthly; the
   template pin moves only with the `DEPS_TOKEN` secret).
 
 **No ABAP Cloud lint, on purpose.** The lock manager is classic ABAP by
