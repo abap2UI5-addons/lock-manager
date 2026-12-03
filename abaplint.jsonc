@@ -31,7 +31,7 @@
     // ENQUEUE function modules, which the API set does not ship - with "."
     // every one of them is a false "not found". ^Z keeps the own namespace
     // fully checked and treats unknown SAP-standard objects as void, which
-    // matches the on-prem target. Same reasoning as rap-ext.
+    // matches the on-prem target. Same reasoning as rap-runtime.
     "errorNamespace": "^Z"
   },
   "rules": {
