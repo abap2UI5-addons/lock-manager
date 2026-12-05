@@ -26,7 +26,7 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
         gtdate  TYPE seqg3-gtdate,
         gttime  TYPE seqg3-gttime,
       END OF ty_lock_row,
-      ty_lock_rows TYPE STANDARD TABLE OF ty_lock_row WITH EMPTY KEY.
+      ty_lock_rows TYPE STANDARD TABLE OF ty_lock_row WITH DEFAULT KEY.
 
     DATA mt_locks TYPE ty_lock_rows.
 
@@ -36,7 +36,7 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
         value TYPE string,
         descr TYPE string,
       END OF ty_suggestion,
-      ty_suggestions TYPE STANDARD TABLE OF ty_suggestion WITH EMPTY KEY.
+      ty_suggestions TYPE STANDARD TABLE OF ty_suggestion WITH DEFAULT KEY.
 
     DATA mt_lock_objects TYPE ty_suggestions.
     DATA mt_users        TYPE ty_suggestions.
@@ -75,7 +75,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
     me->mo_client = client.
 
-    IF client->check_on_init( ).
+    IF client->check_on_init( ) IS NOT INITIAL.
       mv_client = sy-mandt.
       " the suggestions list users, clients and lock tables - only for whoever
       " may display lock entries at all
@@ -87,22 +87,22 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     ENDIF.
 
     " a restored draft (bookmark, browser Back/Forward) - draw the screen again
-    IF client->check_on_navigated( ).
+    IF client->check_on_navigated( ) IS NOT INITIAL.
       view_display( ).
       RETURN.
     ENDIF.
 
-    IF client->check_on_event( `BUTTON_SEARCH` ).
+    IF client->check_on_event( `BUTTON_SEARCH` ) IS NOT INITIAL.
       on_search( ).
       RETURN.
     ENDIF.
 
-    IF client->check_on_event( `BUTTON_DELETE` ).
+    IF client->check_on_event( `BUTTON_DELETE` ) IS NOT INITIAL.
       show_delete_confirm( ).
       RETURN.
     ENDIF.
 
-    IF client->check_on_event( `CONFIRM_DELETE` ).
+    IF client->check_on_event( `CONFIRM_DELETE` ) IS NOT INITIAL.
       client->popup_destroy( ).
       on_delete( ).
     ENDIF.
@@ -113,6 +113,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
   METHOD show_delete_confirm.
 
     DATA lv_count TYPE i.
+    DATA popup TYPE REF TO z2ui5_cl_ui5_view_builder.
     LOOP AT mt_locks TRANSPORTING NO FIELDS WHERE selkz = abap_true.
       lv_count = lv_count + 1.
     ENDLOOP.
@@ -122,7 +123,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    DATA(popup) = z2ui5_cl_ui5_view_builder=>factory(
+    popup = z2ui5_cl_ui5_view_builder=>factory(
                       )->ele( n = `FragmentDefinition` ns = `core`
                       )->a( n = `xmlns` v = `sap.m`
                       )->a( n = `xmlns:core` v = `sap.ui.core` ).
@@ -154,6 +155,11 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
 
   METHOD on_search.
+        DATA lt_locks TYPE z2ui5_cl_lock_context=>ty_t_lock.
+    DATA ls_lock LIKE LINE OF lt_locks.
+    DATA temp1 TYPE z2ui5_cl_lock_app_sm12=>ty_lock_rows.
+    DATA ls_read LIKE LINE OF mt_locks_read.
+      DATA temp2 LIKE LINE OF temp1.
 
     IF check_auth_display( ) = abap_false.
       mo_client->message_box_display(
@@ -165,7 +171,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     CLEAR mt_locks.
     CLEAR mt_locks_read.
     TRY.
-        DATA(lt_locks) = z2ui5_cl_lock_context=>lock_read(
+        lt_locks = z2ui5_cl_lock_context=>lock_read(
           lock_object = mv_lock_object
           user        = mv_user
           client      = mv_client ).
@@ -176,18 +182,22 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    LOOP AT lt_locks INTO DATA(ls_lock) TO c_max_locks.
+    LOOP AT lt_locks INTO ls_lock TO c_max_locks.
       APPEND ls_lock TO mt_locks_read.
     ENDLOOP.
 
-    mt_locks = VALUE #( FOR ls_read IN mt_locks_read
-      ( gname   = ls_read-lock_object
-        garg    = ls_read-argument
-        guname  = ls_read-user
-        gmode   = ls_read-mode
-        gclient = ls_read-client
-        gtdate  = ls_read-date
-        gttime  = ls_read-time ) ).
+    CLEAR temp1.
+    LOOP AT mt_locks_read INTO ls_read.
+      temp2-gname = ls_read-lock_object.
+      temp2-garg = ls_read-argument.
+      temp2-guname = ls_read-user.
+      temp2-gmode = ls_read-mode.
+      temp2-gclient = ls_read-client.
+      temp2-gtdate = ls_read-date.
+      temp2-gttime = ls_read-time.
+      INSERT temp2 INTO TABLE temp1.
+    ENDLOOP.
+    mt_locks = temp1.
 
     IF lines( lt_locks ) > c_max_locks.
       mo_client->message_box_display(
@@ -202,6 +212,11 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
 
   METHOD on_delete.
+    DATA lt_lock TYPE z2ui5_cl_lock_context=>ty_t_lock.
+    TYPES temp1 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_index TYPE temp1.
+      DATA lv_index LIKE sy-tabix.
+      DATA ls_lock TYPE z2ui5_cl_lock_context=>ty_s_lock.
 
     IF check_auth_admin( ) = abap_false.
       mo_client->message_box_display(
@@ -222,14 +237,12 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
     " only the positions of the selected rows come from the browser, the
     " entries themselves from the server-side copy
-    DATA lt_lock  TYPE z2ui5_cl_lock_context=>ty_t_lock.
-    DATA lt_index TYPE STANDARD TABLE OF i WITH EMPTY KEY.
 
     LOOP AT mt_locks TRANSPORTING NO FIELDS WHERE selkz = abap_true.
-      DATA(lv_index) = sy-tabix.
+      lv_index = sy-tabix.
       " highest position first, so a deletion below keeps the next valid
       INSERT lv_index INTO lt_index INDEX 1.
-      READ TABLE mt_locks_read INDEX lv_index INTO DATA(ls_lock).
+      READ TABLE mt_locks_read INDEX lv_index INTO ls_lock.
       APPEND ls_lock TO lt_lock.
     ENDLOOP.
 
@@ -258,11 +271,9 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
     " S_ADMI_FCD has no ACTVT - the empty activity checks the field alone.
     " ENQA implicitly grants display rights too.
-    rv_ok = xsdbool( z2ui5_cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
-                                                        field    = `S_ADMI_FCD`
-                                                        value    = `ENQ`
-                                                        activity = `` ) = abap_true
-                  OR check_auth_admin( ) = abap_true ).
+    DATA temp1 TYPE xsdboolean.
+    temp1 = boolc( z2ui5_cl_lock_context=>auth_check( object = `S_ADMI_FCD` field = `S_ADMI_FCD` value = `ENQ` activity = `` ) = abap_true OR check_auth_admin( ) = abap_true ).
+    rv_ok = temp1.
 
   ENDMETHOD.
 
@@ -278,6 +289,17 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
 
   METHOD load_suggestions.
+        DATA lt_objects TYPE z2ui5_cl_lock_context=>ty_t_lock_object.
+        DATA ls_object LIKE LINE OF lt_objects.
+          DATA temp3 TYPE z2ui5_cl_lock_app_sm12=>ty_suggestion.
+        DATA temp4 TYPE z2ui5_cl_lock_app_sm12=>ty_suggestions.
+        DATA temp1 TYPE z2ui5_cl_lock_context=>ty_t_client.
+        DATA ls_client LIKE LINE OF temp1.
+          DATA temp5 LIKE LINE OF temp4.
+        DATA temp6 TYPE z2ui5_cl_lock_app_sm12=>ty_suggestions.
+        DATA temp2 TYPE z2ui5_cl_lock_context=>ty_t_user.
+        DATA ls_user LIKE LINE OF temp2.
+          DATA temp7 LIKE LINE OF temp6.
 
     CLEAR mt_lock_objects.
     CLEAR mt_clients.
@@ -286,10 +308,12 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     " the tables of the lock objects (e.g. MARA, VBAK) - SEQG3-GNAME, which
     " the lock object filter compares with, is the table name
     TRY.
-        DATA(lt_objects) = z2ui5_cl_lock_context=>lock_get_objects( max_rows = 500 ).
-        LOOP AT lt_objects INTO DATA(ls_object) WHERE tabname IS NOT INITIAL.
-          INSERT VALUE #( value = ls_object-tabname
-                          descr = ls_object-name ) INTO TABLE mt_lock_objects.
+        lt_objects = z2ui5_cl_lock_context=>lock_get_objects( max_rows = 500 ).
+        LOOP AT lt_objects INTO ls_object WHERE tabname IS NOT INITIAL.
+          CLEAR temp3.
+          temp3-value = ls_object-tabname.
+          temp3-descr = ls_object-name.
+          INSERT temp3 INTO TABLE mt_lock_objects.
         ENDLOOP.
         SORT mt_lock_objects BY value descr.
         DELETE ADJACENT DUPLICATES FROM mt_lock_objects COMPARING value descr.
@@ -299,18 +323,28 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     ENDTRY.
 
     TRY.
-        mt_clients = VALUE #( FOR ls_client IN z2ui5_cl_lock_context=>sys_get_clients( )
-          ( value = ls_client-client
-            descr = ls_client-text ) ).
+        CLEAR temp4.
+        temp1 = z2ui5_cl_lock_context=>sys_get_clients( ).
+        LOOP AT temp1 INTO ls_client.
+          temp5-value = ls_client-client.
+          temp5-descr = ls_client-text.
+          INSERT temp5 INTO TABLE temp4.
+        ENDLOOP.
+        mt_clients = temp4.
       CATCH z2ui5_cx_lock_error.
         CLEAR mt_clients.
     ENDTRY.
 
     " users that can log on (not locked, within their validity)
     TRY.
-        mt_users = VALUE #( FOR ls_user IN z2ui5_cl_lock_context=>user_get_list( max_rows = 200 )
-          ( value = ls_user-name
-            descr = ls_user-full_name ) ).
+        CLEAR temp6.
+        temp2 = z2ui5_cl_lock_context=>user_get_list( max_rows = 200 ).
+        LOOP AT temp2 INTO ls_user.
+          temp7-value = ls_user-name.
+          temp7-descr = ls_user-full_name.
+          INSERT temp7 INTO TABLE temp6.
+        ENDLOOP.
+        mt_users = temp6.
       CATCH z2ui5_cx_lock_error.
         CLEAR mt_users.
     ENDTRY.
@@ -320,7 +354,11 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
   METHOD view_display.
 
-    DATA(view) = z2ui5_cl_ui5_view_builder=>factory(
+    DATA view TYPE REF TO z2ui5_cl_ui5_view_builder.
+    DATA page TYPE REF TO z2ui5_cl_ui5_view_builder.
+    DATA form TYPE REF TO z2ui5_cl_ui5_view_builder.
+    DATA tab TYPE REF TO z2ui5_cl_ui5_view_builder.
+    view = z2ui5_cl_ui5_view_builder=>factory(
                      )->ele( n = `View` ns = `mvc`
                      )->a( n = `xmlns` v = `sap.m`
                      )->a( n = `xmlns:mvc` v = `sap.ui.core.mvc`
@@ -329,14 +367,14 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
                      )->a( n = `displayBlock` v = `true`
                      )->a( n = `height` v = `100%` ).
 
-    DATA(page) = view->ele( `Shell`
+    page = view->ele( `Shell`
                      )->ele( `Page`
                      )->a( n = `title` v = `Lock Manager (SM12)`
                      )->a( n = `navButtonPress` v = mo_client->_event_nav_app_leave( )
                      )->a( n = `showNavButton` b = mo_client->check_app_prev_stack( ) ).
 
     " ----- Filter form -----
-    DATA(form) = page->ele( n = `SimpleForm` ns = `form`
+    form = page->ele( n = `SimpleForm` ns = `form`
                      )->a( n = `title` v = `Filter`
                      )->a( n = `editable` b = abap_true
                      )->ele( n = `content` ns = `form` ).
@@ -386,7 +424,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
         )->a( n = `type` v = `Emphasized` ).
 
     " ----- Results table with multi-select -----
-    DATA(tab) = page->ele( `Table`
+    tab = page->ele( `Table`
                     )->a( n = `items` v = |\{path: '{ mo_client->_bind_path( mt_locks ) }', templateShareable: false\}|
                     )->a( n = `mode` v = `MultiSelect`
                     )->ele( `headerToolbar`
