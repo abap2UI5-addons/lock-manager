@@ -197,17 +197,17 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
   METHOD build_view.
 
     DATA(lo_view) = /z2ui5/cl_ui5_view_builder=>factory(
-                        )->ele( n = `View` ns = `mvc`
-                        )->a( n = `xmlns` v = `sap.m`
-                        )->a( n = `xmlns:mvc` v = `sap.ui.core.mvc`
-                        )->a( n = `xmlns:form` v = `sap.ui.layout.form`
-                        )->a( n = `displayBlock` v = `true`
-                        )->a( n = `height` v = `100%` ).
+        )->ele( n = `View` ns = `mvc`
+            )->a( n = `xmlns` v = `sap.m`
+            )->a( n = `xmlns:mvc` v = `sap.ui.core.mvc`
+            )->a( n = `xmlns:form` v = `sap.ui.layout.form`
+            )->a( n = `displayBlock` v = `true`
+            )->a( n = `height` v = `100%` ).
 
     DATA(lo_page) = lo_view->ele( `Page`
-                        )->a( n = `title` v = 'Lock Handler Demo'
-                        )->a( n = `navButtonPress` v = io_client->_event_nav_app_leave( )
-                        )->a( n = `showNavButton` b = io_client->check_app_prev_stack( ) ).
+        )->a( n = `title` v = 'Lock Handler Demo'
+        )->a( n = `navButtonPress` v = io_client->_event_nav_app_leave( )
+        )->a( n = `showNavButton` b = io_client->check_app_prev_stack( ) ).
 
     " -- Toolbar -----------------------------------------------
     DATA(lo_toolbar) = lo_page->ele( `Toolbar` ).
@@ -229,11 +229,11 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
 
     " -- Input Panel -------------------------------------------
     DATA(lo_panel_in) = lo_page->ele( `Panel`
-                            )->a( n = `headerText` v = 'Input'
-                            )->a( n = `expanded` v = 'true' ).
+        )->a( n = `headerText` v = 'Input'
+        )->a( n = `expanded` v = 'true' ).
     DATA(lo_form)     = lo_panel_in->ele( n = `SimpleForm` ns = `form`
-                            )->a( n = `layout` v = 'ResponsiveGridLayout'
-                            )->a( n = `editable` v = 'true' ).
+        )->a( n = `layout` v = 'ResponsiveGridLayout'
+        )->a( n = `editable` v = 'true' ).
     " an aggregation tag takes the namespace of its own control, so a
     " SimpleForm's content is form:content - unprefixed it resolves against
     " the default xmlns and UI5 goes looking for a sap.m.content control
@@ -249,8 +249,8 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
     lo_content->tag( `Label`
         )->a( n = `text` v = 'Lock Mode' ).
     DATA(lo_modes) = lo_content->ele( `SegmentedButton`
-                         )->a( n = `selectedKey` v = io_client->_bind( mv_mode )
-                         )->ele( `items` ).
+        )->a( n = `selectedKey` v = io_client->_bind( mv_mode )
+        )->ele( `items` ).
     lo_modes->tag( `SegmentedButtonItem`
         )->a( n = `key` v = 'E'
         )->a( n = `text` v = 'Exclusive (E)' ).
@@ -264,7 +264,7 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
     lo_content->tag( `Label`
         )->a( n = `text` v = 'Actions' ).
     DATA(lo_hbox) = lo_content->ele( `HBox`
-                        )->a( n = `alignItems` v = 'Center' ).
+        )->a( n = `alignItems` v = 'Center' ).
     lo_hbox->tag( `CheckBox`
         )->a( n = `text` v = 'Lock'
         )->a( n = `selected` v = io_client->_bind( mv_lock ) ).
@@ -289,41 +289,41 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
 
     " -- SM12 Locks Panel --------------------------------------
     DATA(lo_panel_sm12) = lo_page->ele( `Panel`
-                              )->a( n = `headerText` v = 'SM12 Active Locks'
-                              )->a( n = `expanded` v = 'true' ).
+        )->a( n = `headerText` v = 'SM12 Active Locks'
+        )->a( n = `expanded` v = 'true' ).
 
     DATA(lo_tab_sm12) = lo_panel_sm12->ele( `Table`
-                            )->a( n = `items` v = io_client->_bind( mt_sm12 )
-                            )->a( n = `mode` v = 'None' ).
+        )->a( n = `items` v = io_client->_bind( mt_sm12 )
+        )->a( n = `mode` v = 'None' ).
 
     DATA(lo_cols_sm12) = lo_tab_sm12->ele( `columns` ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '15rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Lock Object' ).
+            )->a( n = `text` v = 'Lock Object' ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '10rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'User' ).
+            )->a( n = `text` v = 'User' ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '5rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Mode' ).
+            )->a( n = `text` v = 'Mode' ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '6rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Client' ).
+            )->a( n = `text` v = 'Client' ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '9rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Date' ).
+            )->a( n = `text` v = 'Date' ).
     lo_cols_sm12->ele( `Column`
         )->a( n = `width` v = '8rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Time' ).
+            )->a( n = `text` v = 'Time' ).
     lo_cols_sm12->ele( `Column`
         )->tag( `Text`
-        )->a( n = `text` v = 'Argument' ).
+            )->a( n = `text` v = 'Argument' ).
 
     DATA(lo_row_sm12) = lo_tab_sm12->ele( `ColumnListItem` ).
     lo_row_sm12->tag( `Text`
@@ -343,49 +343,49 @@ CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
 
     " -- Z-Table Panel -----------------------------------------
     DATA(lo_panel_ztab) = lo_page->ele( `Panel`
-                              )->a( n = `headerText` v = 'Z-Table Lock Requests'
-                              )->a( n = `expanded` v = 'true' ).
+        )->a( n = `headerText` v = 'Z-Table Lock Requests'
+        )->a( n = `expanded` v = 'true' ).
 
     DATA(lo_tab_ztab) = lo_panel_ztab->ele( `Table`
-                            )->a( n = `items` v = io_client->_bind( mt_entries )
-                            )->a( n = `mode` v = 'None' ).
+        )->a( n = `items` v = io_client->_bind( mt_entries )
+        )->a( n = `mode` v = 'None' ).
 
     DATA(lo_cols_ztab) = lo_tab_ztab->ele( `columns` ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '8rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Status' ).
+            )->a( n = `text` v = 'Status' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '6rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Process' ).
+            )->a( n = `text` v = 'Process' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '5rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Mode' ).
+            )->a( n = `text` v = 'Mode' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '10rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Object Type' ).
+            )->a( n = `text` v = 'Object Type' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '12rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Object Key' ).
+            )->a( n = `text` v = 'Object Key' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '18rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Function' ).
+            )->a( n = `text` v = 'Function' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '10rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'User' ).
+            )->a( n = `text` v = 'User' ).
     lo_cols_ztab->ele( `Column`
         )->a( n = `width` v = '14rem'
         )->tag( `Text`
-        )->a( n = `text` v = 'Timestamp' ).
+            )->a( n = `text` v = 'Timestamp' ).
     lo_cols_ztab->ele( `Column`
         )->tag( `Text`
-        )->a( n = `text` v = 'Message' ).
+            )->a( n = `text` v = 'Message' ).
 
     DATA(lo_row_ztab) = lo_tab_ztab->ele( `ColumnListItem` ).
     lo_row_ztab->tag( `Text`
