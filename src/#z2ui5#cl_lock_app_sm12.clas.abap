@@ -272,7 +272,11 @@ DATA lt_index TYPE temp1.
     " S_ADMI_FCD has no ACTVT - the empty activity checks the field alone.
     " ENQA implicitly grants display rights too.
     DATA temp1 TYPE xsdboolean.
-    temp1 = boolc( /z2ui5/cl_lock_context=>auth_check( object = `S_ADMI_FCD` field = `S_ADMI_FCD` value = `ENQ` activity = `` ) = abap_true OR check_auth_admin( ) = abap_true ).
+    temp1 = boolc( /z2ui5/cl_lock_context=>auth_check( object = `S_ADMI_FCD`
+field = `S_ADMI_FCD`
+value = `ENQ`
+activity = `` ) = abap_true
+OR check_auth_admin( ) = abap_true ).
     rv_ok = temp1.
 
   ENDMETHOD.

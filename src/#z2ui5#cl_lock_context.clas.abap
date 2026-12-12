@@ -1327,7 +1327,8 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     ENDIF.
 
     lv_type_kind = rtti_get_type_kind( val ).
-    temp1 = boolc( lv_type_kind = cl_abap_datadescr=>typekind_hex OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
+    temp1 = boolc( lv_type_kind = cl_abap_datadescr=>typekind_hex
+OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     result = temp1.
 
   ENDMETHOD.
@@ -3023,7 +3024,10 @@ INSERT temp2 INTO TABLE lt_extra.
     DATA lv_kind TYPE string.
     DATA temp7 TYPE xsdboolean.
     lv_kind = rtti_get_type_kind( val ).
-    temp7 = boolc( lv_kind = cl_abap_datadescr=>typekind_table OR lv_kind = cl_abap_datadescr=>typekind_struct1 OR lv_kind = cl_abap_datadescr=>typekind_struct2 OR lv_kind = cl_abap_datadescr=>typekind_oref ).
+    temp7 = boolc( lv_kind = cl_abap_datadescr=>typekind_table
+OR lv_kind = cl_abap_datadescr=>typekind_struct1
+OR lv_kind = cl_abap_datadescr=>typekind_struct2
+OR lv_kind = cl_abap_datadescr=>typekind_oref ).
     result = temp7.
 
   ENDMETHOD.
