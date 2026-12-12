@@ -598,7 +598,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
          WHERE created_by <> is_req-created_by
            AND lock_mode  =  c_mode_optimistic.
       ls_lost-low = ls_held-req_id.
-      APPEND ls_lost TO lt_lost.
+      INSERT ls_lost INTO TABLE lt_lost.
     ENDLOOP.
     IF lt_lost IS NOT INITIAL.
       UPDATE z2ui5_t_05 SET status   = @c_status_lost,
@@ -696,7 +696,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
                                 lock_mode = ls_row-lock_mode ] ).
         CONTINUE.
       ENDIF.
-      APPEND ls_row TO lt_taken.
+      INSERT ls_row INTO TABLE lt_taken.
 
       call_lock_function( EXPORTING iv_function = ls_row-function
                                     iv_req_id   = ls_row-req_id
@@ -984,7 +984,7 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
       ls_row-name   = to_upper( ls_p-name ).
       ls_row-type   = to_upper( ls_p-type ).
       ls_row-value  = ls_p-value.
-      APPEND ls_row TO lt_rows.
+      INSERT ls_row INTO TABLE lt_rows.
     ENDLOOP.
     " one INSERT for all parameters; a name given twice keeps its first
     " value, as the single-row INSERT did
@@ -1154,25 +1154,25 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
       ls_status-sign   = 'I'.
       ls_status-option = 'EQ'.
       ls_status-low    = iv_status.
-      APPEND ls_status TO lr_status.
+      INSERT ls_status INTO TABLE lr_status.
     ENDIF.
     IF iv_obj_type IS NOT INITIAL.
       ls_obj_type-sign   = 'I'.
       ls_obj_type-option = 'EQ'.
       ls_obj_type-low    = iv_obj_type.
-      APPEND ls_obj_type TO lr_obj_type.
+      INSERT ls_obj_type INTO TABLE lr_obj_type.
     ENDIF.
     IF iv_obj_key IS NOT INITIAL.
       ls_obj_key-sign   = 'I'.
       ls_obj_key-option = 'EQ'.
       ls_obj_key-low    = iv_obj_key.
-      APPEND ls_obj_key TO lr_obj_key.
+      INSERT ls_obj_key INTO TABLE lr_obj_key.
     ENDIF.
     IF iv_user IS NOT INITIAL.
       ls_user-sign   = 'I'.
       ls_user-option = 'EQ'.
       ls_user-low    = iv_user.
-      APPEND ls_user TO lr_user.
+      INSERT ls_user INTO TABLE lr_user.
     ENDIF.
 
     SELECT req_id, obj_type, obj_key, function, process, lock_mode,
