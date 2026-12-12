@@ -101,7 +101,7 @@ CLASS z2ui5_cl_lock_context DEFINITION
     CLASS-METHODS msg_get_t
       IMPORTING
         !val          TYPE any
-        !val2         TYPE any OPTIONAL
+        val2         TYPE any OPTIONAL
       RETURNING
         VALUE(result) TYPE ty_t_msg.
 
@@ -2634,9 +2634,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
               INSERT VALUE #( table_name = substring( val = lv_pname
                                                       off = 5 )
                               mode       = ls_lock_param-value ) INTO TABLE lt_table_mode.
-            ELSEIF lv_pname CP `X_*` OR lv_pname = `_COLLECT`.
-              CONTINUE.
-            ELSE.
+            ELSEIF lv_pname NP `X_*` AND lv_pname <> `_COLLECT`.
               INSERT VALUE #( name  = lv_pname
                               value = lr_value ) INTO TABLE lt_cloud_param.
             ENDIF.
