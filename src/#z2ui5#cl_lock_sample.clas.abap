@@ -1,7 +1,7 @@
-CLASS z2ui5_cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
+CLASS /z2ui5/cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
 
   PUBLIC SECTION.
-    INTERFACES z2ui5_if_app.
+    INTERFACES /z2ui5/if_app.
 
     " Input
     " c LENGTH 10, not vbak-vbeln: the sample has to activate on systems
@@ -22,8 +22,8 @@ CLASS z2ui5_cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
     DATA mv_msg_visible  TYPE abap_bool.
 
     " Table data
-    DATA mt_sm12         TYPE z2ui5_cl_lock_manager=>ty_sm12_locks.
-    DATA mt_entries      TYPE z2ui5_cl_lock_manager=>ty_lock_entries.
+    DATA mt_sm12         TYPE /z2ui5/cl_lock_manager=>ty_sm12_locks.
+    DATA mt_entries      TYPE /z2ui5/cl_lock_manager=>ty_lock_entries.
 
   PROTECTED SECTION.
 
@@ -37,15 +37,15 @@ CLASS z2ui5_cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
       " among several actions makes the whole strip an error
       add_result
         IMPORTING iv_action TYPE string
-                  is_result TYPE z2ui5_cl_lock_manager=>ty_result,
+                  is_result TYPE /z2ui5/cl_lock_manager=>ty_result,
       build_view
-        IMPORTING io_client TYPE REF TO z2ui5_if_client.
+        IMPORTING io_client TYPE REF TO /z2ui5/if_client.
 
 ENDCLASS.
 
-CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
+CLASS /z2ui5/cl_lock_sample IMPLEMENTATION.
 
-  METHOD z2ui5_if_app~main.
+  METHOD /z2ui5/if_app~main.
 
     " the view is drawn when the app comes on screen; an event only changes
     " bound attributes, and the changed model is pushed back without
@@ -95,7 +95,7 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
       mv_vbeln = |{ mv_vbeln ALPHA = IN }|.
     ENDIF.
 
-    DATA(lt_params) = VALUE z2ui5_cl_lock_manager=>ty_params( (
+    DATA(lt_params) = VALUE /z2ui5/cl_lock_manager=>ty_params( (
       name  = 'VBELN'
       type  = 'VBAK-VBELN'
       value = mv_vbeln
@@ -103,9 +103,9 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
 
     " Lock
     IF mv_lock = abap_true.
-      DATA(ls_result) = z2ui5_cl_lock_manager=>request(
+      DATA(ls_result) = /z2ui5/cl_lock_manager=>request(
         iv_function = 'ENQUEUE_EVVBAKE'
-        iv_process  = z2ui5_cl_lock_manager=>c_process_enqueue
+        iv_process  = /z2ui5/cl_lock_manager=>c_process_enqueue
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
         it_params   = lt_params
@@ -118,8 +118,8 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
     " Promote - turns an optimistic lock into an exclusive one right before
     " saving; whoever promotes first wins, the other optimistic holders lose
     IF mv_promote = abap_true.
-      ls_result = z2ui5_cl_lock_manager=>request(
-        iv_process  = z2ui5_cl_lock_manager=>c_process_promote
+      ls_result = /z2ui5/cl_lock_manager=>request(
+        iv_process  = /z2ui5/cl_lock_manager=>c_process_promote
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
       ).
@@ -130,8 +130,8 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
     " Unlock - object type and key are enough: the handler releases with the
     " module and parameters the lock was taken with
     IF mv_unlock = abap_true.
-      ls_result = z2ui5_cl_lock_manager=>request(
-        iv_process  = z2ui5_cl_lock_manager=>c_process_dequeue
+      ls_result = /z2ui5/cl_lock_manager=>request(
+        iv_process  = /z2ui5/cl_lock_manager=>c_process_dequeue
         iv_obj_type = 'VBAK'
         iv_obj_key  = mv_vbeln
       ).
@@ -141,12 +141,12 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
 
     " Read SM12
     IF mv_read_sm12 = abap_true.
-      mt_sm12 = z2ui5_cl_lock_manager=>read_sm12_locks( ).
+      mt_sm12 = /z2ui5/cl_lock_manager=>read_sm12_locks( ).
     ENDIF.
 
     " Read Z-table
     IF mv_read_ztab = abap_true.
-      mt_entries = z2ui5_cl_lock_manager=>read_lock_requests( ).
+      mt_entries = /z2ui5/cl_lock_manager=>read_lock_requests( ).
     ENDIF.
 
   ENDMETHOD.
@@ -168,8 +168,8 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
   METHOD on_refresh.
 
     CLEAR: mt_sm12, mt_entries.
-    mt_sm12    = z2ui5_cl_lock_manager=>read_sm12_locks( ).
-    mt_entries = z2ui5_cl_lock_manager=>read_lock_requests( ).
+    mt_sm12    = /z2ui5/cl_lock_manager=>read_sm12_locks( ).
+    mt_entries = /z2ui5/cl_lock_manager=>read_lock_requests( ).
 
     mv_msg_type    = 'Information'.
     mv_msg_text    = 'Data refreshed'.
@@ -196,7 +196,7 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
 
   METHOD build_view.
 
-    DATA(lo_view) = z2ui5_cl_ui5_view_builder=>factory(
+    DATA(lo_view) = /z2ui5/cl_ui5_view_builder=>factory(
                         )->ele( n = `View` ns = `mvc`
                         )->a( n = `xmlns` v = `sap.m`
                         )->a( n = `xmlns:mvc` v = `sap.ui.core.mvc`

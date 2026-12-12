@@ -1,10 +1,10 @@
 "! Superseded by the lock tool of app-system-cockpit,
 "! z2ui5_cl_asc_app_lock - kept for a transition period.
-CLASS z2ui5_cl_lock_app_sm12 DEFINITION
+CLASS /z2ui5/cl_lock_app_sm12 DEFINITION
   PUBLIC.
 
   PUBLIC SECTION.
-    INTERFACES z2ui5_if_app.
+    INTERFACES /z2ui5/if_app.
 
     " Filter inputs (bound to UI inputs)
     DATA mv_lock_object TYPE seqg3-gname.
@@ -47,13 +47,13 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
     "! row goes to the browser and into the draft on each roundtrip
     CONSTANTS c_max_locks TYPE i VALUE 1000.
 
-    DATA mo_client TYPE REF TO z2ui5_if_client.
+    DATA mo_client TYPE REF TO /z2ui5/if_client.
 
     "! the lock entries of the last search as lock_read returned them, row by
     "! row in the order of mt_locks - not public, so never bound: never sent
     "! to the browser and never taken from it. ENQUE_DELETE identifies an
     "! entry by its owner (GUSR/GUSRVB), which only this copy carries.
-    DATA mt_locks_read TYPE z2ui5_cl_lock_context=>ty_t_lock.
+    DATA mt_locks_read TYPE /z2ui5/cl_lock_context=>ty_t_lock.
 
     METHODS view_display.
     METHODS show_delete_confirm.
@@ -69,9 +69,9 @@ CLASS z2ui5_cl_lock_app_sm12 DEFINITION
 ENDCLASS.
 
 
-CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
+CLASS /z2ui5/cl_lock_app_sm12 IMPLEMENTATION.
 
-  METHOD z2ui5_if_app~main.
+  METHOD /z2ui5/if_app~main.
 
     me->mo_client = client.
 
@@ -122,7 +122,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    DATA(popup) = z2ui5_cl_ui5_view_builder=>factory(
+    DATA(popup) = /z2ui5/cl_ui5_view_builder=>factory(
                       )->ele( n = `FragmentDefinition` ns = `core`
                       )->a( n = `xmlns` v = `sap.m`
                       )->a( n = `xmlns:core` v = `sap.ui.core` ).
@@ -165,7 +165,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     CLEAR mt_locks.
     CLEAR mt_locks_read.
     TRY.
-        DATA(lt_locks) = z2ui5_cl_lock_context=>lock_read(
+        DATA(lt_locks) = /z2ui5/cl_lock_context=>lock_read(
           lock_object = mv_lock_object
           user        = mv_user
           client      = mv_client ).
@@ -222,7 +222,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
     " only the positions of the selected rows come from the browser, the
     " entries themselves from the server-side copy
-    DATA lt_lock  TYPE z2ui5_cl_lock_context=>ty_t_lock.
+    DATA lt_lock  TYPE /z2ui5/cl_lock_context=>ty_t_lock.
     DATA lt_index TYPE STANDARD TABLE OF i WITH EMPTY KEY.
 
     LOOP AT mt_locks TRANSPORTING NO FIELDS WHERE selkz = abap_true.
@@ -238,7 +238,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    IF z2ui5_cl_lock_context=>lock_delete_entries( lt_lock ) = abap_false.
+    IF /z2ui5/cl_lock_context=>lock_delete_entries( lt_lock ) = abap_false.
       mo_client->message_box_display(
         text = `Lock deletion failed.`
         type = `error` ).
@@ -258,7 +258,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
     " S_ADMI_FCD has no ACTVT - the empty activity checks the field alone.
     " ENQA implicitly grants display rights too.
-    rv_ok = xsdbool( z2ui5_cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
+    rv_ok = xsdbool( /z2ui5/cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
                                                         field    = `S_ADMI_FCD`
                                                         value    = `ENQ`
                                                         activity = `` ) = abap_true
@@ -269,7 +269,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
   METHOD check_auth_admin.
 
-    rv_ok = z2ui5_cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
+    rv_ok = /z2ui5/cl_lock_context=>auth_check( object   = `S_ADMI_FCD`
                                                field    = `S_ADMI_FCD`
                                                value    = `ENQA`
                                                activity = `` ).
@@ -286,32 +286,32 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
     " the tables of the lock objects (e.g. MARA, VBAK) - SEQG3-GNAME, which
     " the lock object filter compares with, is the table name
     TRY.
-        DATA(lt_objects) = z2ui5_cl_lock_context=>lock_get_objects( max_rows = 500 ).
+        DATA(lt_objects) = /z2ui5/cl_lock_context=>lock_get_objects( max_rows = 500 ).
         LOOP AT lt_objects INTO DATA(ls_object) WHERE tabname IS NOT INITIAL.
           INSERT VALUE #( value = ls_object-tabname
                           descr = ls_object-name ) INTO TABLE mt_lock_objects.
         ENDLOOP.
         SORT mt_lock_objects BY value descr.
         DELETE ADJACENT DUPLICATES FROM mt_lock_objects COMPARING value descr.
-      CATCH z2ui5_cx_lock_error.
+      CATCH /z2ui5/cx_lock_error.
         " a suggestion list stays empty - the filter works without it
         CLEAR mt_lock_objects.
     ENDTRY.
 
     TRY.
-        mt_clients = VALUE #( FOR ls_client IN z2ui5_cl_lock_context=>sys_get_clients( )
+        mt_clients = VALUE #( FOR ls_client IN /z2ui5/cl_lock_context=>sys_get_clients( )
           ( value = ls_client-client
             descr = ls_client-text ) ).
-      CATCH z2ui5_cx_lock_error.
+      CATCH /z2ui5/cx_lock_error.
         CLEAR mt_clients.
     ENDTRY.
 
     " users that can log on (not locked, within their validity)
     TRY.
-        mt_users = VALUE #( FOR ls_user IN z2ui5_cl_lock_context=>user_get_list( max_rows = 200 )
+        mt_users = VALUE #( FOR ls_user IN /z2ui5/cl_lock_context=>user_get_list( max_rows = 200 )
           ( value = ls_user-name
             descr = ls_user-full_name ) ).
-      CATCH z2ui5_cx_lock_error.
+      CATCH /z2ui5/cx_lock_error.
         CLEAR mt_users.
     ENDTRY.
 
@@ -320,7 +320,7 @@ CLASS z2ui5_cl_lock_app_sm12 IMPLEMENTATION.
 
   METHOD view_display.
 
-    DATA(view) = z2ui5_cl_ui5_view_builder=>factory(
+    DATA(view) = /z2ui5/cl_ui5_view_builder=>factory(
                      )->ele( n = `View` ns = `mvc`
                      )->a( n = `xmlns` v = `sap.m`
                      )->a( n = `xmlns:mvc` v = `sap.ui.core.mvc`
