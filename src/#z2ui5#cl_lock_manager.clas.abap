@@ -149,10 +149,11 @@ CLASS /z2ui5/cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
           iv_mode           TYPE char1
           iv_enqueue        TYPE abap_bool
           iv_wait           TYPE abap_bool DEFAULT abap_false
+        " EXPORTING, not RETURNING: a method with both does not activate
+        " before 7.40 SP02, and the downport cannot rewrite its callers
         EXPORTING
-          ev_msg            TYPE string
-        RETURNING
-          VALUE(rv_success) TYPE abap_bool,
+          ev_success        TYPE abap_bool
+          ev_msg            TYPE string,
 
       " the generated module of an active lock object: ENQUEUE_<object> or
       " DEQUEUE_<object>, /<ns>/ENQUEUE_<object> in a namespace
@@ -452,14 +453,18 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
     " join the registry - the kernel would merely count them up.
     DATA(lv_kernel) = xsdbool( NOT line_exists( lt_active[ lock_mode = is_req-lock_mode ] ) ).
 
-    " AND stops at a false operand, so the kernel is asked only if needed
-    IF     lv_kernel = abap_true
-       AND call_lock_function( EXPORTING iv_function = is_req-function
-                                         iv_req_id   = is_req-req_id
-                                         iv_mode     = is_req-lock_mode
-                                         iv_enqueue  = abap_true
-                                         iv_wait     = is_req-lock_wait
-                               IMPORTING ev_msg      = lv_msg ) = abap_false.
+    " the kernel is asked only if needed
+    DATA(lv_success) = abap_true.
+    IF lv_kernel = abap_true.
+      call_lock_function( EXPORTING iv_function = is_req-function
+                                    iv_req_id   = is_req-req_id
+                                    iv_mode     = is_req-lock_mode
+                                    iv_enqueue  = abap_true
+                                    iv_wait     = is_req-lock_wait
+                          IMPORTING ev_success  = lv_success
+                                    ev_msg      = lv_msg ).
+    ENDIF.
+    IF lv_success = abap_false.
       finish_request( is_req    = is_req
                       iv_status = c_status_error
                       iv_msg    = lv_msg ).
@@ -513,6 +518,7 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
   METHOD process_promote.
 
     DATA lv_msg TYPE string.
+    DATA lv_success TYPE abap_bool.
 
     SELECT * FROM /z2ui5/t_05
       WHERE obj_type = @is_req-obj_type
@@ -563,12 +569,14 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
     ENDLOOP.
 
     " mode R converts the optimistic kernel lock into an exclusive one
-    IF call_lock_function( EXPORTING iv_function = ls_own-function
-                                     iv_req_id   = ls_own-req_id
-                                     iv_mode     = 'R'
-                                     iv_enqueue  = abap_true
-                                     iv_wait     = is_req-lock_wait
-                           IMPORTING ev_msg      = lv_msg ) = abap_false.
+    call_lock_function( EXPORTING iv_function = ls_own-function
+                                  iv_req_id   = ls_own-req_id
+                                  iv_mode     = 'R'
+                                  iv_enqueue  = abap_true
+                                  iv_wait     = is_req-lock_wait
+                        IMPORTING ev_success  = lv_success
+                                  ev_msg      = lv_msg ).
+    IF lv_success = abap_false.
       finish_request( is_req    = is_req
                       iv_status = c_status_error
                       iv_msg    = lv_msg ).
@@ -670,9 +678,10 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
 
   METHOD recover_locks.
 
-    DATA lt_taken TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
-    DATA lv_msg   TYPE string.
-    DATA lv_text  TYPE char200.
+    DATA lt_taken   TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
+    DATA lv_msg     TYPE string.
+    DATA lv_success TYPE abap_bool.
+    DATA lv_text    TYPE char200.
 
     SELECT * FROM /z2ui5/t_05
       WHERE status = @c_status_active
@@ -689,11 +698,13 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
       ENDIF.
       APPEND ls_row TO lt_taken.
 
-      IF call_lock_function( EXPORTING iv_function = ls_row-function
-                                       iv_req_id   = ls_row-req_id
-                                       iv_mode     = ls_row-lock_mode
-                                       iv_enqueue  = abap_true
-                             IMPORTING ev_msg      = lv_msg ) = abap_false.
+      call_lock_function( EXPORTING iv_function = ls_row-function
+                                    iv_req_id   = ls_row-req_id
+                                    iv_mode     = ls_row-lock_mode
+                                    iv_enqueue  = abap_true
+                          IMPORTING ev_success  = lv_success
+                                    ev_msg      = lv_msg ).
+      IF lv_success = abap_false.
         " someone took the object while no handler was running
         lv_text = |Lost while no handler ran - { lv_msg }|.
         mark_lost( is_row  = ls_row
@@ -735,7 +746,7 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
 
     DATA lt_param TYPE /z2ui5/cl_lock_context=>ty_t_lock_param.
 
-    CLEAR ev_msg.
+    CLEAR: ev_success, ev_msg.
     DATA(lv_function) = to_upper( condense( iv_function ) ).
 
     " the name comes from the request and the module runs as the background
@@ -783,7 +794,7 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
         val     = lv_function
         t_param = lt_param
       IMPORTING
-        result  = rv_success
+        result  = ev_success
         message = ev_msg ).
 
   ENDMETHOD.
