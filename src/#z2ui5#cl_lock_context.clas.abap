@@ -1,4 +1,4 @@
-CLASS z2ui5_cl_lock_context DEFINITION
+CLASS /z2ui5/cl_lock_context DEFINITION
   PUBLIC
   CREATE PUBLIC.
 
@@ -888,7 +888,7 @@ CLASS z2ui5_cl_lock_context DEFINITION
 
 ENDCLASS.
 
-CLASS z2ui5_cl_lock_context IMPLEMENTATION.
+CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
 
   METHOD class_constructor.
 
@@ -956,7 +956,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
                                          EXCEPTIONS type_not_found = 1
                                                     OTHERS         = 2 ).
     IF sy-subrc <> 0 OR result IS NOT BOUND.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |Type { val } not found|.
     ENDIF.
@@ -996,7 +996,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
     TRY.
         sdescr ?= type.
       CATCH cx_sy_move_cast_error INTO lx_cast.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val      = |Include type '{ type->absolute_name }' is not a structure|
             previous = lx_cast.
@@ -1017,7 +1017,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
     " readable error instead of a stack-overflow dump. 16 nested include
     " levels is far beyond any real DDIC structure
     IF depth > 16.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = `RTTI_INCLUDE_RECURSION - include expansion exceeded 16 levels (cyclic include?)`.
     ENDIF.
@@ -1056,7 +1056,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
                                                  EXCEPTIONS reference_is_initial = 1
                                                             OTHERS               = 2 ).
     IF sy-subrc <> 0.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = `RTTI_REFERENCE_IS_INITIAL`.
     ENDIF.
@@ -1074,8 +1074,8 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
         DATA temp4 TYPE REF TO cl_abap_structdescr.
         DATA temp5 TYPE REF TO cl_abap_structdescr.
         DATA temp1 TYPE REF TO cl_abap_tabledescr.
-    FIELD-SYMBOLS <ls_attri_cache> TYPE z2ui5_cl_lock_context=>ty_s_attri_cache.
-      DATA temp6 TYPE z2ui5_cl_lock_context=>ty_s_attri_cache.
+    FIELD-SYMBOLS <ls_attri_cache> TYPE /z2ui5/cl_lock_context=>ty_s_attri_cache.
+      DATA temp6 TYPE /z2ui5/cl_lock_context=>ty_s_attri_cache.
 
     " describe_by_data never fails for a data object, and the reference case
     " is the one branch. The fallback chain that used to sit here - a second
@@ -1090,7 +1090,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
                                                EXCEPTIONS reference_is_initial = 1
                                                           OTHERS               = 2 ).
       IF sy-subrc <> 0.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = `RTTI_REFERENCE_IS_INITIAL`.
       ENDIF.
@@ -1393,7 +1393,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
         DATA lt_attri TYPE abap_attrdescr_tab.
     DATA temp10 LIKE LINE OF lt_attri.
     DATA lr_attri LIKE REF TO temp10.
-      DATA temp11 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
+      DATA temp11 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
 
     IF val IS NOT BOUND.
       RETURN.
@@ -1536,7 +1536,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
                 error_message = 1
                 OTHERS        = 2.
             IF sy-subrc <> 0.
-              RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+              RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
                 EXPORTING
                   val = `GUID_CREATE_FAILED`.
             ENDIF.
@@ -1559,7 +1559,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
         ENDIF.
         gv_uuid_failed = abap_true.
         TRY.
-            RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+            RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
               EXPORTING
                 val = lx_uuid.
           CLEANUP.
@@ -1582,7 +1582,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
         DATA temp15 LIKE LINE OF lt_attri.
         DATA ls_attri LIKE REF TO temp15.
           FIELD-SYMBOLS <comp> TYPE any.
-          DATA temp16 TYPE z2ui5_cl_lock_context=>ty_s_msg.
+          DATA temp16 TYPE /z2ui5/cl_lock_context=>ty_s_msg.
 
     CASE rtti_get_type_kind( val ).
 
@@ -1670,11 +1670,11 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
   METHOD msg_get_by_oref.
         DATA temp17 TYPE REF TO cx_root.
         DATA lx LIKE temp17.
-        DATA temp18 TYPE z2ui5_cl_lock_context=>ty_s_msg.
+        DATA temp18 TYPE /z2ui5/cl_lock_context=>ty_s_msg.
     DATA obj TYPE REF TO object.
     DATA lr_tab TYPE REF TO data.
     FIELD-SYMBOLS <tab> TYPE any.
-    DATA temp19 TYPE z2ui5_cl_lock_context=>ty_s_msg.
+    DATA temp19 TYPE /z2ui5/cl_lock_context=>ty_s_msg.
 
     " four shapes, tried in turn and each on its own level - the nested
     " TRY/CATCH pyramid this used to be carried the attribute mapping twice,
@@ -1902,13 +1902,13 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
     DATA lv_meta_built TYPE abap_bool.
     DATA lt_meta TYPE ty_t_name_value.
     FIELD-SYMBOLS <msg> TYPE any.
-            DATA lt_one TYPE z2ui5_cl_lock_context=>ty_t_msg.
+            DATA lt_one TYPE /z2ui5/cl_lock_context=>ty_t_msg.
             FIELD-SYMBOLS <m> LIKE LINE OF lt_one.
     FIELD-SYMBOLS <fail> TYPE any.
       FIELD-SYMBOLS <cause> TYPE any.
         DATA lv_cause TYPE i.
         DATA lv_text TYPE string.
-        DATA temp26 TYPE z2ui5_cl_lock_context=>ty_s_msg.
+        DATA temp26 TYPE /z2ui5/cl_lock_context=>ty_s_msg.
     CLEAR messages.
     is_row = abap_false.
 
@@ -2156,12 +2156,12 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
   METHOD msg_get_rap_meta.
 
     DATA lv TYPE string.
-      DATA temp33 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
-      DATA temp34 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
-      DATA temp35 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
-      DATA temp36 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
-      DATA temp37 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
-      DATA temp38 TYPE z2ui5_cl_lock_context=>ty_s_name_value.
+      DATA temp33 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
+      DATA temp34 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
+      DATA temp35 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
+      DATA temp36 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
+      DATA temp37 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
+      DATA temp38 TYPE /z2ui5/cl_lock_context=>ty_s_name_value.
 
     lv = msg_get_rap_element( val ).
     IF lv IS NOT INITIAL.
@@ -2308,7 +2308,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
         ENDLOOP.
       ENDIF.
       IF <attr> IS NOT ASSIGNED.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = |{ lo_class->get_relative_name( ) } has no member { lv_name }|.
       ENDIF.
@@ -2450,7 +2450,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
                            t_param    = t_param ).
     ENDIF.
     IF lr_value IS NOT BOUND.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |{ name } returns nothing|.
     ENDIF.
@@ -2482,7 +2482,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
     DATA ls_exception  TYPE abap_func_excpbind.
     DATA lv_function   TYPE string.
     DATA ls_lock       TYPE ty_s_lock.
-        DATA lx_error TYPE REF TO z2ui5_cx_lock_error.
+        DATA lx_error TYPE REF TO /z2ui5/cx_lock_error.
         DATA lx_root TYPE REF TO cx_root.
 
     TRY.
@@ -2527,7 +2527,7 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
           PARAMETER-TABLE lt_param
           EXCEPTION-TABLE lt_exception.
         IF sy-subrc <> 0.
-          RAISE EXCEPTION TYPE z2ui5_cx_lock_error EXPORTING val = `LOCK_READ_FAILED`.
+          RAISE EXCEPTION TYPE /z2ui5/cx_lock_error EXPORTING val = `LOCK_READ_FAILED`.
         ENDIF.
 
         LOOP AT <lt_enq> ASSIGNING <ls_enq>.
@@ -2571,10 +2571,10 @@ CLASS z2ui5_cl_lock_context IMPLEMENTATION.
           INSERT ls_lock INTO TABLE result.
         ENDLOOP.
 
-      CATCH z2ui5_cx_lock_error INTO lx_error.
+      CATCH /z2ui5/cx_lock_error INTO lx_error.
         RAISE EXCEPTION lx_error.
       CATCH cx_root INTO lx_root.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error EXPORTING val = lx_root.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error EXPORTING val = lx_root.
     ENDTRY.
 
   ENDMETHOD.
@@ -3090,7 +3090,7 @@ INSERT temp2 INTO TABLE lt_extra.
   METHOD x_raise_on_cloud.
 
     IF check_abap_cloud( ) IS NOT INITIAL.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |{ method }: not available on ABAP Cloud|.
     ENDIF.
@@ -3176,7 +3176,7 @@ lt_param = temp3.
                     destination = destination
                     t_param     = lt_param
                     t_exception = lt_exception ) <> 0.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |function module { lv_funcname } not found|.
     ENDIF.
@@ -3452,7 +3452,7 @@ DATA lt_table  TYPE temp8.
     TYPES temp9 TYPE STANDARD TABLE OF ty_s_dd26s WITH DEFAULT KEY.
 DATA lt_part   TYPE temp9.
     DATA lt_filter TYPE ty_t_filter_multi.
-    DATA temp68 TYPE z2ui5_cl_lock_context=>ty_s_filter_multi.
+    DATA temp68 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
     DATA lv_where TYPE string.
     DATA temp69 TYPE string.
         DATA lv_tab TYPE string.
@@ -3465,10 +3465,10 @@ DATA lt_part   TYPE temp9.
         DATA x TYPE REF TO cx_root.
       DATA lv_found LIKE abap_false.
       DATA ls_table LIKE LINE OF lt_table.
-        DATA temp71 TYPE z2ui5_cl_lock_context=>ty_s_lock_object.
+        DATA temp71 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
         DATA temp5 TYPE string.
         DATA temp6 TYPE string.
-        DATA temp72 TYPE z2ui5_cl_lock_context=>ty_s_lock_object.
+        DATA temp72 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
         DATA temp7 TYPE string.
 
     x_raise_on_cloud( `lock_get_objects` ).
@@ -3523,7 +3523,7 @@ DATA lt_part   TYPE temp9.
           ENDIF.
         ENDLOOP.
       CATCH cx_root INTO x.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = x.
     ENDTRY.
@@ -3559,11 +3559,11 @@ DATA lt_part   TYPE temp9.
       END OF ty_s_t000.
     TYPES temp10 TYPE STANDARD TABLE OF ty_s_t000 WITH DEFAULT KEY.
 DATA lt_t000 TYPE temp10.
-      DATA temp73 TYPE z2ui5_cl_lock_context=>ty_s_client.
+      DATA temp73 TYPE /z2ui5/cl_lock_context=>ty_s_client.
         DATA lv_tab TYPE string.
         DATA x TYPE REF TO cx_root.
     DATA ls_t000 LIKE LINE OF lt_t000.
-      DATA temp74 TYPE z2ui5_cl_lock_context=>ty_s_client.
+      DATA temp74 TYPE /z2ui5/cl_lock_context=>ty_s_client.
       DATA temp8 TYPE string.
 
     " one client to a tenant, and T000 is not released
@@ -3580,7 +3580,7 @@ DATA lt_t000 TYPE temp10.
           FROM (lv_tab) INTO CORRESPONDING FIELDS OF TABLE lt_t000
           ORDER BY mandt.
       CATCH cx_root INTO x.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = x.
     ENDTRY.
@@ -3616,7 +3616,7 @@ DATA lt_addr   TYPE temp12.
     TYPES temp13 TYPE STANDARD TABLE OF ty_s_addr WITH DEFAULT KEY.
 DATA lt_part   TYPE temp13.
     DATA lt_filter TYPE ty_t_filter_multi.
-    DATA temp75 TYPE z2ui5_cl_lock_context=>ty_s_filter_multi.
+    DATA temp75 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
     DATA lv_where TYPE string.
       DATA temp76 TYPE string.
         DATA lv_tab TYPE string.
@@ -3676,7 +3676,7 @@ DATA lt_part   TYPE temp13.
             ORDER BY bname.
         ENDIF.
       CATCH cx_root INTO x.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = x.
     ENDTRY.
@@ -3746,7 +3746,7 @@ DATA lt_part   TYPE temp13.
     lv_eventid   = c_trim_upper( eventid ).
     lv_eventparm = param.
     IF lv_eventid IS INITIAL.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = `job_event_raise: no event`.
     ENDIF.
@@ -3766,12 +3766,12 @@ DATA lt_part   TYPE temp13.
             OTHERS                 = 6.
         lv_subrc = sy-subrc.
       CATCH cx_root INTO x.
-        RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
           EXPORTING
             val = x.
     ENDTRY.
     IF lv_subrc <> 0.
-      RAISE EXCEPTION TYPE z2ui5_cx_lock_error
+      RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |job_event_raise: { lv_eventid } could not be raised (sy-subrc { lv_subrc })|.
     ENDIF.

@@ -1,4 +1,4 @@
-CLASS z2ui5_cx_lock_error DEFINITION
+CLASS /z2ui5/cx_lock_error DEFINITION
   PUBLIC
   INHERITING FROM cx_no_check FINAL
   CREATE PUBLIC.
@@ -75,12 +75,12 @@ CLASS z2ui5_cx_lock_error DEFINITION
 ENDCLASS.
 
 
-CLASS z2ui5_cx_lock_error IMPLEMENTATION.
+CLASS /z2ui5/cx_lock_error IMPLEMENTATION.
   METHOD constructor ##ADT_SUPPRESS_GENERATION.
 
     DATA lo_root TYPE REF TO cx_root.
     DATA lv_text TYPE string.
-              DATA lt_msg TYPE z2ui5_cl_lock_context=>ty_t_msg.
+              DATA lt_msg TYPE /z2ui5/cl_lock_context=>ty_t_msg.
               DATA lt_text TYPE string_table.
               DATA temp1 LIKE LINE OF lt_msg.
               DATA lr_msg LIKE REF TO temp1.
@@ -94,14 +94,14 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
         " MOVE dump, and a runtime error inside a CATCH block is not
         " caught by its own TRY - the one class that must never be the
         " crash itself. Such a val degrades to an empty text instead
-        IF z2ui5_cl_lock_context=>rtti_check_printable( val ) = abap_true.
+        IF /z2ui5/cl_lock_context=>rtti_check_printable( val ) = abap_true.
           lv_text = val.
         ELSEIF val IS NOT INITIAL.
           " a message structure or table - a BAPIRET2 row or table, sy - is
           " the obvious val in BAPI-wrapping code, and its text was lost to
           " UNKNOWN_ERROR. Its own TRY, for the reason above
           TRY.
-              lt_msg = z2ui5_cl_lock_context=>msg_get_t( val ).
+              lt_msg = /z2ui5/cl_lock_context=>msg_get_t( val ).
               LOOP AT lt_msg REFERENCE INTO lr_msg WHERE text IS NOT INITIAL.
                 INSERT lr_msg->text INTO TABLE lt_text.
               ENDLOOP.
@@ -153,7 +153,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD get_text_own_by_x.
-        DATA temp3 TYPE REF TO z2ui5_cx_lock_error.
+        DATA temp3 TYPE REF TO /z2ui5/cx_lock_error.
 
     IF val IS NOT BOUND.
       RETURN.
@@ -190,7 +190,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
         IF result IS INITIAL.
           temp4 = lv_text.
         ELSE.
-          temp4 = result && z2ui5_cl_lock_context=>cv_char_util_newline && lv_text.
+          temp4 = result && /z2ui5/cl_lock_context=>cv_char_util_newline && lv_text.
         ENDIF.
         result = temp4.
         lv_last = lv_text.
@@ -212,7 +212,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
   METHOD get_text_full.
 
     DATA lv_count TYPE i.
-    DATA lv_nl LIKE z2ui5_cl_lock_context=>cv_char_util_newline.
+    DATA lv_nl LIKE /z2ui5/cl_lock_context=>cv_char_util_newline.
     DATA lv_message TYPE string.
     DATA temp6 TYPE string.
     DATA lo_x LIKE val.
@@ -222,7 +222,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    lv_nl = z2ui5_cl_lock_context=>cv_char_util_newline.
+    lv_nl = /z2ui5/cl_lock_context=>cv_char_util_newline.
 
     " The messages first, one per line: consumers split this dump on the
     " section headers to show the messages and hide the rest behind a details
@@ -260,17 +260,17 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
 
   METHOD get_text_full_entry.
 
-    DATA lv_nl LIKE z2ui5_cl_lock_context=>cv_char_util_newline.
+    DATA lv_nl LIKE /z2ui5/cl_lock_context=>cv_char_util_newline.
     DATA lv_text TYPE string.
     DATA lv_position TYPE string.
-        DATA temp7 TYPE REF TO z2ui5_cx_lock_error.
+        DATA temp7 TYPE REF TO /z2ui5/cx_lock_error.
         DATA lx_own LIKE temp7.
-    DATA lt_attri TYPE z2ui5_cl_lock_context=>ty_t_name_value.
+    DATA lt_attri TYPE /z2ui5/cl_lock_context=>ty_t_name_value.
     DATA temp8 LIKE LINE OF lt_attri.
     DATA lr_attri LIKE REF TO temp8.
-    lv_nl = z2ui5_cl_lock_context=>cv_char_util_newline.
+    lv_nl = /z2ui5/cl_lock_context=>cv_char_util_newline.
 
-    result = |[{ index }] { z2ui5_cl_lock_context=>rtti_get_classname_by_ref( val ) }|.
+    result = |[{ index }] { /z2ui5/cl_lock_context=>rtti_get_classname_by_ref( val ) }|.
 
     lv_text = get_text_own_by_x( val ).
     IF lv_text IS NOT INITIAL.
@@ -280,7 +280,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
     " the position is the answer to "which method failed?" - for a
     " CX_SY_MOVE_CAST_ERROR the text names the two types, only the position
     " names the class include and line that tried the cast
-    lv_position = z2ui5_cl_lock_context=>error_get_source_position( val ).
+    lv_position = /z2ui5/cl_lock_context=>error_get_source_position( val ).
     IF lv_position IS NOT INITIAL.
       result = result && lv_nl && |    position : { lv_position }|.
     ENDIF.
@@ -297,13 +297,13 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
         " abort the rendering of the very error report it decorates, and an
         " exception raised without an id used to render an empty `id :` line
         IF lx_own->ms_error-uuid IS INITIAL.
-          lx_own->ms_error-uuid = z2ui5_cl_lock_context=>uuid_get_c32( ).
+          lx_own->ms_error-uuid = /z2ui5/cl_lock_context=>uuid_get_c32( ).
         ENDIF.
         result = result && lv_nl && |    id       : { lx_own->ms_error-uuid }|.
       CATCH cx_root ##NO_HANDLER.
     ENDTRY.
 
-    lt_attri = z2ui5_cl_lock_context=>error_get_attributes( val ).
+    lt_attri = /z2ui5/cl_lock_context=>error_get_attributes( val ).
     LOOP AT lt_attri REFERENCE INTO lr_attri.
       result = result && lv_nl && |    { lr_attri->n } = { lr_attri->v }|.
     ENDLOOP.
@@ -312,9 +312,9 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
 
   METHOD get_text_full_context.
 
-    DATA lv_nl LIKE z2ui5_cl_lock_context=>cv_char_util_newline.
-    DATA ls_sy TYPE z2ui5_cl_lock_context=>ty_s_sy.
-    lv_nl = z2ui5_cl_lock_context=>cv_char_util_newline.
+    DATA lv_nl LIKE /z2ui5/cl_lock_context=>cv_char_util_newline.
+    DATA ls_sy TYPE /z2ui5/cl_lock_context=>ty_s_sy.
+    lv_nl = /z2ui5/cl_lock_context=>cv_char_util_newline.
 
     " the runtime context of the failing request - what an issue report
     " otherwise has to ask back for. Deliberately WITHOUT sy-host, sy-mandt
@@ -325,7 +325,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
     " the time. A caller that legitimately wants the rest reads sy-* itself;
     " the server-side logs carry it anyway
     " the system fields through the one reader of the context class
-    ls_sy = z2ui5_cl_lock_context=>sy_get( ).
+    ls_sy = /z2ui5/cl_lock_context=>sy_get( ).
     result = `--- context ---` && lv_nl &&
              |    system   : { ls_sy-sysid } / release { ls_sy-saprl }| && lv_nl &&
              |    time     : { ls_sy-datum } { ls_sy-uzeit }|.

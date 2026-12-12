@@ -7,7 +7,7 @@
 *& long as any lock is active. It stops by itself once nothing is pending
 *& and nothing is held. A second instance started meanwhile stops at once.
 *&---------------------------------------------------------------------*
-REPORT z2ui5_re_lock_background.
+REPORT /z2ui5/re_lock_background.
 
 *----------------------------------------------------------------------*
 * Selection Screen
@@ -46,7 +46,7 @@ START-OF-SELECTION.
 
   " loops until no request is pending and no lock is held
   DATA gv_log TYPE string.
-  gv_log = z2ui5_cl_lock_manager=>run_handler(
+  gv_log = /z2ui5/cl_lock_manager=>run_handler(
     iv_wait_seconds    = p_wait
     iv_release_minutes = p_time ).
 

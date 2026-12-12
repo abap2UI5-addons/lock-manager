@@ -1,4 +1,4 @@
-CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
+CLASS /z2ui5/cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
   PUBLIC SECTION.
 
@@ -118,19 +118,19 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
       process_enqueue
         IMPORTING
-          is_req TYPE z2ui5_t_05,
+          is_req TYPE /z2ui5/t_05,
 
       process_dequeue
         IMPORTING
-          is_req TYPE z2ui5_t_05,
+          is_req TYPE /z2ui5/t_05,
 
       process_promote
         IMPORTING
-          is_req TYPE z2ui5_t_05,
+          is_req TYPE /z2ui5/t_05,
 
       finish_request
         IMPORTING
-          is_req            TYPE z2ui5_t_05
+          is_req            TYPE /z2ui5/t_05
           iv_status         TYPE char10
           iv_msg            TYPE clike
         RETURNING
@@ -138,7 +138,7 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
       release_holder
         IMPORTING
-          is_holder TYPE z2ui5_t_05
+          is_holder TYPE /z2ui5/t_05
           iv_status TYPE char10
           iv_msg    TYPE clike,
 
@@ -171,7 +171,7 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
           iv_enqueue       TYPE abap_bool
           iv_mode          TYPE char1
         RETURNING
-          VALUE(rt_params) TYPE z2ui5_cl_lock_context=>ty_t_lock_param,
+          VALUE(rt_params) TYPE /z2ui5/cl_lock_context=>ty_t_lock_param,
 
       is_compatible
         IMPORTING
@@ -202,7 +202,7 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
       " the parameters of ENQUEUE_E_TABLE / DEQUEUE_E_TABLE for the guard
       guard_params
         RETURNING
-          VALUE(rt_params) TYPE z2ui5_cl_lock_context=>ty_t_lock_param,
+          VALUE(rt_params) TYPE /z2ui5/cl_lock_context=>ty_t_lock_param,
 
       " the registry table's name, read from its type - a namespace rename
       " rewrites the type, never a literal
@@ -218,7 +218,7 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
       " recover_locks could not lock again, each with its own message
       mark_lost
         IMPORTING
-          is_row  TYPE z2ui5_t_05
+          is_row  TYPE /z2ui5/t_05
           iv_text TYPE char200,
 
       " the status and message of a request, initial when it is gone -
@@ -259,7 +259,7 @@ CLASS z2ui5_cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
 
 ENDCLASS.
 
-CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
+CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
 
   METHOD request.
 
@@ -399,10 +399,10 @@ CLASS z2ui5_cl_lock_manager IMPLEMENTATION.
   METHOD process_pending_requests.
 
     " first come, first served: the queue order is the arbitration
-    TYPES temp1 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp1 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_requests TYPE temp1.
     DATA ls_req LIKE LINE OF lt_requests.
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_requests
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_requests
       WHERE status = c_status_pending
       ORDER BY created_at ASCENDING.
 
@@ -435,14 +435,14 @@ DATA lt_requests TYPE temp1.
 
     DATA lv_msg TYPE string.
 
-    TYPES temp2 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp2 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_active TYPE temp2.
     DATA temp7 LIKE sy-subrc.
     DATA ls_held LIKE LINE OF lt_active.
     DATA lv_kernel TYPE abap_bool.
     DATA temp1 LIKE sy-subrc.
     DATA temp5 TYPE xsdboolean.
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_active
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_active
       WHERE obj_type = is_req-obj_type
         AND obj_key  = is_req-obj_key
         AND status   = c_status_active.
@@ -496,7 +496,7 @@ DATA lt_active TYPE temp2.
        AND lv_kernel = abap_true.
       " the requester stopped waiting and withdrew the request meanwhile -
       " nobody knows about this lock, so it must not stay
-      call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_req-function )
+      call_lock_function( iv_function = /z2ui5/cl_lock_context=>lock_get_dequeue_by_enqueue( is_req-function )
                           iv_req_id   = is_req-req_id
                           iv_mode     = is_req-lock_mode
                           iv_enqueue  = abap_false ).
@@ -507,10 +507,10 @@ DATA lt_active TYPE temp2.
 
   METHOD process_dequeue.
 
-    TYPES temp3 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp3 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_own TYPE temp3.
     DATA ls_own LIKE LINE OF lt_own.
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_own
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_own
       WHERE obj_type   = is_req-obj_type
         AND obj_key    = is_req-obj_key
         AND created_by = is_req-created_by
@@ -540,23 +540,23 @@ DATA lt_own TYPE temp3.
 
     DATA lv_msg TYPE string.
 
-    TYPES temp4 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp4 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_active TYPE temp4.
     DATA temp10 LIKE sy-subrc.
     DATA temp11 LIKE sy-subrc.
-    DATA ls_own TYPE z2ui5_t_05.
+    DATA ls_own TYPE /z2ui5/t_05.
 TYPES BEGIN OF temp12.
-TYPES msg_text TYPE z2ui5_t_05-msg_text.
+TYPES msg_text TYPE /z2ui5/t_05-msg_text.
 TYPES END OF temp12.
       TYPES temp5 TYPE STANDARD TABLE OF temp12 WITH DEFAULT KEY.
 DATA lt_lost_text TYPE temp5.
-      DATA lv_lost TYPE z2ui5_t_05-msg_text.
+      DATA lv_lost TYPE /z2ui5/t_05-msg_text.
       DATA temp13 TYPE string.
     DATA ls_held LIKE LINE OF lt_active.
-    TYPES temp6 TYPE RANGE OF z2ui5_t_05-req_id.
+    TYPES temp6 TYPE RANGE OF /z2ui5/t_05-req_id.
 DATA lt_lost TYPE temp6.
     DATA ls_lost LIKE LINE OF lt_lost.
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_active
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_active
       WHERE obj_type = is_req-obj_type
         AND obj_key  = is_req-obj_key
         AND status   = c_status_active.
@@ -578,7 +578,7 @@ DATA lt_lost TYPE temp6.
                lock_mode  = c_mode_optimistic.
     IF sy-subrc <> 0.
       " the optimistic lock may have been invalidated by someone faster
-      SELECT msg_text FROM z2ui5_t_05 UP TO 1 ROWS INTO TABLE lt_lost_text
+      SELECT msg_text FROM /z2ui5/t_05 UP TO 1 ROWS INTO TABLE lt_lost_text
         WHERE obj_type   = is_req-obj_type
           AND obj_key    = is_req-obj_key
           AND created_by = is_req-created_by
@@ -619,7 +619,7 @@ DATA lt_lost TYPE temp6.
       RETURN.
     ENDIF.
 
-    UPDATE z2ui5_t_05 SET lock_mode = c_mode_exclusive,
+    UPDATE /z2ui5/t_05 SET lock_mode = c_mode_exclusive,
                           msg_text  = 'Promoted to exclusive'
       WHERE req_id = ls_own-req_id.
 
@@ -635,7 +635,7 @@ DATA lt_lost TYPE temp6.
       APPEND ls_lost TO lt_lost.
     ENDLOOP.
     IF lt_lost IS NOT INITIAL.
-      UPDATE z2ui5_t_05 SET status   = c_status_lost,
+      UPDATE /z2ui5/t_05 SET status   = c_status_lost,
                             msg_text = lv_msg
         WHERE req_id IN lt_lost.
     ENDIF.
@@ -655,7 +655,7 @@ DATA lt_lost TYPE temp6.
 
     " only a request that is still pending - the requester may have
     " withdrawn it after its timeout
-    UPDATE z2ui5_t_05 SET status   = iv_status,
+    UPDATE /z2ui5/t_05 SET status   = iv_status,
                           msg_text = lv_msg
       WHERE req_id = is_req-req_id
         AND status = c_status_pending.
@@ -670,13 +670,13 @@ DATA lt_lost TYPE temp6.
 
     DATA lv_msg TYPE char200.
     DATA lv_shared TYPE abap_bool.
-    DATA temp2 TYPE z2ui5_t_05-obj_type.
+    DATA temp2 TYPE /z2ui5/t_05-obj_type.
       DATA lv_optimistic TYPE abap_bool.
-      DATA temp3 TYPE z2ui5_t_05-obj_type.
+      DATA temp3 TYPE /z2ui5/t_05-obj_type.
     lv_msg = iv_msg.
 
     " the kernel lock goes with the last holder of its object and mode
-    SELECT SINGLE obj_type FROM z2ui5_t_05 INTO temp2
+    SELECT SINGLE obj_type FROM /z2ui5/t_05 INTO temp2
       WHERE obj_type  = is_holder-obj_type
         AND obj_key   = is_holder-obj_key
         AND lock_mode = is_holder-lock_mode
@@ -688,7 +688,7 @@ IF sy-subrc = 0.
 ENDIF. "#EC CI_NOORDER
 
     IF lv_shared = abap_false.
-      call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
+      call_lock_function( iv_function = /z2ui5/cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
                           iv_req_id   = is_holder-req_id
                           iv_mode     = is_holder-lock_mode
                           iv_enqueue  = abap_false ).
@@ -698,7 +698,7 @@ ENDIF. "#EC CI_NOORDER
     " kept of the optimistic part must not outlive it - dequeuing a lock that
     " does not exist is a no-op.
     IF is_holder-lock_mode = c_mode_exclusive.
-      SELECT SINGLE obj_type FROM z2ui5_t_05 INTO temp3
+      SELECT SINGLE obj_type FROM /z2ui5/t_05 INTO temp3
         WHERE obj_type  = is_holder-obj_type
           AND obj_key   = is_holder-obj_key
           AND lock_mode = c_mode_optimistic
@@ -708,14 +708,14 @@ IF sy-subrc = 0.
   lv_optimistic = abap_true.
 ENDIF. "#EC CI_NOORDER
       IF lv_optimistic = abap_false.
-        call_lock_function( iv_function = z2ui5_cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
+        call_lock_function( iv_function = /z2ui5/cl_lock_context=>lock_get_dequeue_by_enqueue( is_holder-function )
                             iv_req_id   = is_holder-req_id
                             iv_mode     = c_mode_optimistic
                             iv_enqueue  = abap_false ).
       ENDIF.
     ENDIF.
 
-    UPDATE z2ui5_t_05 SET status   = iv_status,
+    UPDATE /z2ui5/t_05 SET status   = iv_status,
                           msg_text = lv_msg
       WHERE req_id = is_holder-req_id.
 
@@ -724,16 +724,16 @@ ENDIF. "#EC CI_NOORDER
 
   METHOD recover_locks.
 
-    TYPES temp7 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp7 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_taken TYPE temp7.
     DATA lv_msg   TYPE string.
     DATA lv_text  TYPE char200.
 
-    TYPES temp8 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp8 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_active TYPE temp8.
     DATA ls_row LIKE LINE OF lt_active.
       DATA temp15 LIKE sy-subrc.
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_active
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_active
       WHERE status = c_status_active
       ORDER BY created_at ASCENDING.
 
@@ -769,7 +769,7 @@ DATA lt_active TYPE temp8.
 
     DATA lv_now TYPE timestampl.
     DATA lv_threshold TYPE tzntstmpl.
-    TYPES temp9 TYPE STANDARD TABLE OF z2ui5_t_05 WITH DEFAULT KEY.
+    TYPES temp9 TYPE STANDARD TABLE OF /z2ui5/t_05 WITH DEFAULT KEY.
 DATA lt_old TYPE temp9.
     DATA ls_old LIKE LINE OF lt_old.
     GET TIME STAMP FIELD lv_now.
@@ -778,7 +778,7 @@ DATA lt_old TYPE temp9.
       secs  = iv_minutes * 60
     ).
 
-    SELECT * FROM z2ui5_t_05 INTO TABLE lt_old
+    SELECT * FROM /z2ui5/t_05 INTO TABLE lt_old
       WHERE status     = c_status_active
         AND created_at < lv_threshold.
 
@@ -794,19 +794,19 @@ DATA lt_old TYPE temp9.
 
   METHOD call_lock_function.
 
-    DATA lt_param TYPE z2ui5_cl_lock_context=>ty_t_lock_param.
+    DATA lt_param TYPE /z2ui5/cl_lock_context=>ty_t_lock_param.
     DATA lv_function TYPE string.
       DATA temp17 TYPE string.
 TYPES BEGIN OF temp18.
-TYPES name TYPE z2ui5_t_06-name.
-TYPES value TYPE z2ui5_t_06-value.
+TYPES name TYPE /z2ui5/t_06-name.
+TYPES value TYPE /z2ui5/t_06-value.
 TYPES END OF temp18.
     TYPES temp10 TYPE STANDARD TABLE OF temp18 WITH DEFAULT KEY.
 DATA lt_values TYPE temp10.
     DATA ls_value LIKE LINE OF lt_values.
-      DATA temp19 TYPE z2ui5_cl_lock_context=>ty_s_lock_param.
-      DATA temp20 TYPE z2ui5_cl_lock_context=>ty_s_lock_param.
-        DATA temp21 TYPE z2ui5_cl_lock_context=>ty_s_lock_param.
+      DATA temp19 TYPE /z2ui5/cl_lock_context=>ty_s_lock_param.
+      DATA temp20 TYPE /z2ui5/cl_lock_context=>ty_s_lock_param.
+        DATA temp21 TYPE /z2ui5/cl_lock_context=>ty_s_lock_param.
 
     CLEAR ev_msg.
     lv_function = to_upper( condense( iv_function ) ).
@@ -828,7 +828,7 @@ DATA lt_values TYPE temp10.
     " release or a recovery hits exactly the same lock argument; the context
     " types each value like the module's parameter - a string where
     " VBAK-VBELN is expected fails the call
-    SELECT name value FROM z2ui5_t_06 INTO TABLE lt_values
+    SELECT name value FROM /z2ui5/t_06 INTO TABLE lt_values
       WHERE req_id = iv_req_id.
     LOOP AT lt_values INTO ls_value.
       CLEAR temp19.
@@ -859,7 +859,7 @@ DATA lt_values TYPE temp10.
       ENDIF.
     ENDIF.
 
-    z2ui5_cl_lock_context=>lock_call_function(
+    /z2ui5/cl_lock_context=>lock_call_function(
       EXPORTING
         val     = lv_function
         t_param = lt_param
@@ -872,15 +872,15 @@ DATA lt_values TYPE temp10.
 
   METHOD mode_params.
 
-    DATA lt_name TYPE z2ui5_cl_lock_context=>ty_t_range.
+    DATA lt_name TYPE /z2ui5/cl_lock_context=>ty_t_range.
 
     " the lock object is the module name without ENQUEUE_ / DEQUEUE_ -
     " /ABC/ENQUEUE_EZOBJ locks with the object /ABC/EZOBJ
-    DATA temp22 TYPE z2ui5_cl_lock_context=>ty_s_range.
+    DATA temp22 TYPE /z2ui5/cl_lock_context=>ty_s_range.
     DATA temp4 TYPE string.
-        DATA lt_objects TYPE z2ui5_cl_lock_context=>ty_t_lock_object.
+        DATA lt_objects TYPE /z2ui5/cl_lock_context=>ty_t_lock_object.
     DATA ls_object LIKE LINE OF lt_objects.
-      DATA temp23 TYPE z2ui5_cl_lock_context=>ty_s_lock_param.
+      DATA temp23 TYPE /z2ui5/cl_lock_context=>ty_s_lock_param.
     CLEAR temp22.
     temp22-sign = `I`.
     temp22-option = `EQ`.
@@ -893,9 +893,9 @@ DATA lt_values TYPE temp10.
     INSERT temp22 INTO TABLE lt_name.
 
     TRY.
-        lt_objects = z2ui5_cl_lock_context=>lock_get_objects( t_name   = lt_name
+        lt_objects = /z2ui5/cl_lock_context=>lock_get_objects( t_name   = lt_name
                                                                      max_rows = 0 ).
-      CATCH z2ui5_cx_lock_error.
+      CATCH /z2ui5/cx_lock_error.
         " without them the module takes the lock in its default mode
         CLEAR lt_objects.
     ENDTRY.
@@ -935,7 +935,7 @@ DATA lt_values TYPE temp10.
     ENDIF.
 
     IF rv_valid = abap_true.
-      rv_valid = z2ui5_cl_lock_context=>lock_check_function( lv_function ).
+      rv_valid = /z2ui5/cl_lock_context=>lock_check_function( lv_function ).
     ENDIF.
 
   ENDMETHOD.
@@ -955,13 +955,13 @@ DATA lt_values TYPE temp10.
   METHOD find_conflict.
 
     TYPES: BEGIN OF temp24,
-            created_by TYPE z2ui5_t_05-created_by,
-            lock_mode TYPE z2ui5_t_05-lock_mode,
+            created_by TYPE /z2ui5/t_05-created_by,
+            lock_mode TYPE /z2ui5/t_05-lock_mode,
           END OF temp24.
     TYPES temp11 TYPE STANDARD TABLE OF temp24 WITH DEFAULT KEY.
 DATA lt_held TYPE temp11.
     DATA ls_held LIKE LINE OF lt_held.
-    SELECT created_by lock_mode FROM z2ui5_t_05 INTO TABLE lt_held
+    SELECT created_by lock_mode FROM /z2ui5/t_05 INTO TABLE lt_held
       WHERE obj_type    = iv_obj_type
         AND obj_key     = iv_obj_key
         AND status      = c_status_active
@@ -980,8 +980,8 @@ DATA lt_held TYPE temp11.
 
   METHOD has_open_work.
 
-    DATA temp25 TYPE z2ui5_t_05-status.
-    SELECT SINGLE status FROM z2ui5_t_05 INTO temp25
+    DATA temp25 TYPE /z2ui5/t_05-status.
+    SELECT SINGLE status FROM /z2ui5/t_05 INTO temp25
       WHERE status = c_status_pending
          OR status = c_status_active.
 CLEAR rv_open.
@@ -998,7 +998,7 @@ ENDIF. "#EC CI_NOORDER
     " registry table, so a second job started by the same event sees it and
     " stops - and so can a web request that wants to know whether to raise
     " the event at all. subrc 1: someone else holds it.
-    z2ui5_cl_lock_context=>lock_call_function(
+    /z2ui5/cl_lock_context=>lock_call_function(
       EXPORTING
         val     = `ENQUEUE_E_TABLE`
         t_param = guard_params( )
@@ -1010,7 +1010,7 @@ ENDIF. "#EC CI_NOORDER
 
   METHOD guard_unlock.
 
-    z2ui5_cl_lock_context=>lock_call_function( val     = `DEQUEUE_E_TABLE`
+    /z2ui5/cl_lock_context=>lock_call_function( val     = `DEQUEUE_E_TABLE`
                                                t_param = guard_params( ) ).
 
   ENDMETHOD.
@@ -1018,7 +1018,7 @@ ENDIF. "#EC CI_NOORDER
 
   METHOD guard_params.
 
-    DATA temp26 TYPE z2ui5_cl_lock_context=>ty_t_lock_param.
+    DATA temp26 TYPE /z2ui5/cl_lock_context=>ty_t_lock_param.
     DATA temp27 LIKE LINE OF temp26.
     CLEAR temp26.
     temp27-name = `MODE_RSTABLE`.
@@ -1040,7 +1040,7 @@ ENDIF. "#EC CI_NOORDER
 
   METHOD registry_name.
 
-    DATA ls_registry TYPE z2ui5_t_05.
+    DATA ls_registry TYPE /z2ui5/t_05.
     rv_name = cl_abap_typedescr=>describe_by_data( ls_registry )->get_relative_name( ).
 
   ENDMETHOD.
@@ -1064,14 +1064,14 @@ ENDIF. "#EC CI_NOORDER
 
 
   METHOD write_request.
-    DATA temp28 TYPE z2ui5_t_05.
+    DATA temp28 TYPE /z2ui5/t_05.
     DATA ls_req LIKE temp28.
     DATA ls_p TYPE ty_param.
-    DATA ls_row TYPE z2ui5_t_06.
-    TYPES temp12 TYPE STANDARD TABLE OF z2ui5_t_06 WITH DEFAULT KEY.
+    DATA ls_row TYPE /z2ui5/t_06.
+    TYPES temp12 TYPE STANDARD TABLE OF /z2ui5/t_06 WITH DEFAULT KEY.
 DATA lt_rows TYPE temp12.
 
-    rv_req_id = z2ui5_cl_lock_context=>uuid_get_c32( ).
+    rv_req_id = /z2ui5/cl_lock_context=>uuid_get_c32( ).
 
     CLEAR temp28.
     temp28-req_id = rv_req_id.
@@ -1086,7 +1086,7 @@ DATA lt_rows TYPE temp12.
     ls_req = temp28.
     GET TIME STAMP FIELD ls_req-created_at.
 
-    INSERT z2ui5_t_05 FROM ls_req.
+    INSERT /z2ui5/t_05 FROM ls_req.
 
     LOOP AT it_params INTO ls_p.
       CLEAR ls_row.
@@ -1099,7 +1099,7 @@ DATA lt_rows TYPE temp12.
     " one INSERT for all parameters; a name given twice keeps its first
     " value, as the single-row INSERT did
     IF lt_rows IS NOT INITIAL.
-      INSERT z2ui5_t_06 FROM TABLE lt_rows ACCEPTING DUPLICATE KEYS.
+      INSERT /z2ui5/t_06 FROM TABLE lt_rows ACCEPTING DUPLICATE KEYS.
     ENDIF.
 
     " the handler runs in another session and must see the row
@@ -1122,9 +1122,9 @@ DATA lt_rows TYPE temp12.
     " a failure stays without consequence, as with BP_EVENT_RAISE before:
     " the request then waits for a handler started otherwise, or times out
     TRY.
-        z2ui5_cl_lock_context=>job_event_raise( lv_event ).
+        /z2ui5/cl_lock_context=>job_event_raise( lv_event ).
         rv_raised = abap_true.
-      CATCH z2ui5_cx_lock_error.
+      CATCH /z2ui5/cx_lock_error.
         rv_raised = abap_false.
     ENDTRY.
 
@@ -1133,7 +1133,7 @@ DATA lt_rows TYPE temp12.
 
   METHOD mark_lost.
 
-    UPDATE z2ui5_t_05 SET status   = c_status_lost,
+    UPDATE /z2ui5/t_05 SET status   = c_status_lost,
                           msg_text = iv_text
       WHERE obj_type  = is_row-obj_type
         AND obj_key   = is_row-obj_key
@@ -1145,7 +1145,7 @@ DATA lt_rows TYPE temp12.
 
   METHOD read_request_state.
 
-    SELECT SINGLE status msg_text FROM z2ui5_t_05 INTO CORRESPONDING FIELDS OF rs_row
+    SELECT SINGLE status msg_text FROM /z2ui5/t_05 INTO CORRESPONDING FIELDS OF rs_row
       WHERE req_id = iv_req_id. "#EC CI_NOORDER
 
   ENDMETHOD.
@@ -1154,11 +1154,11 @@ DATA lt_rows TYPE temp12.
   METHOD wait_for_result.
 
     DATA ls_row TYPE ty_lock_entry.
-      DATA ls_now TYPE z2ui5_cl_lock_manager=>ty_lock_entry.
-    DATA temp30 TYPE z2ui5_cl_lock_manager=>ty_result.
-    DATA temp5 TYPE z2ui5_cl_lock_manager=>ty_result.
-    DATA temp1 TYPE z2ui5_cl_lock_manager=>ty_result.
-    DATA temp2 TYPE z2ui5_cl_lock_manager=>ty_result.
+      DATA ls_now TYPE /z2ui5/cl_lock_manager=>ty_lock_entry.
+    DATA temp30 TYPE /z2ui5/cl_lock_manager=>ty_result.
+    DATA temp5 TYPE /z2ui5/cl_lock_manager=>ty_result.
+    DATA temp1 TYPE /z2ui5/cl_lock_manager=>ty_result.
+    DATA temp2 TYPE /z2ui5/cl_lock_manager=>ty_result.
 
     " read before every wait, not only after it: with a timeout of 0 the
     " request was never read - no answer, an empty error text, and an
@@ -1183,7 +1183,7 @@ DATA lt_rows TYPE temp12.
       " A lock granted after the requester gave up would be held by nobody
       " who knows about it. Withdraw the request - unless the handler got to
       " it in the very last moment, then its answer counts.
-      UPDATE z2ui5_t_05 SET status   = c_status_error,
+      UPDATE /z2ui5/t_05 SET status   = c_status_error,
                             msg_text = 'Withdrawn - the background handler did not respond in time'
         WHERE req_id = iv_req_id
           AND status = c_status_pending.
@@ -1228,13 +1228,13 @@ DATA lt_rows TYPE temp12.
 
 
   METHOD read_sm12_locks.
-        DATA lt_locks TYPE z2ui5_cl_lock_context=>ty_t_lock.
-    DATA temp31 TYPE z2ui5_cl_lock_manager=>ty_sm12_locks.
+        DATA lt_locks TYPE /z2ui5/cl_lock_context=>ty_t_lock.
+    DATA temp31 TYPE /z2ui5/cl_lock_manager=>ty_sm12_locks.
     DATA ls_lock LIKE LINE OF lt_locks.
       DATA temp32 LIKE LINE OF temp31.
 
     TRY.
-        lt_locks = z2ui5_cl_lock_context=>lock_read(
+        lt_locks = /z2ui5/cl_lock_context=>lock_read(
           lock_object = iv_lock_object
           user        = iv_user
         ).
@@ -1303,7 +1303,7 @@ DATA lr_user     TYPE temp16.
 
     SELECT req_id obj_type obj_key function process lock_mode
            status created_by created_at msg_text
-      FROM z2ui5_t_05 INTO TABLE rt_entries
+      FROM /z2ui5/t_05 INTO TABLE rt_entries
       WHERE status     IN lr_status
         AND obj_type   IN lr_obj_type
         AND obj_key    IN lr_obj_key
