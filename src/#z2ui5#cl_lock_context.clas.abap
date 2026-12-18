@@ -122,9 +122,20 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       RETURNING
         VALUE(result) TYPE abap_component_tab.
 
+    "! Renders a filter as the WHERE clause of a dynamic SELECT.
+    "! Never raises: an entry without a range, without a name or with a
+    "! name of other characters than letters, digits, _ and / is left
+    "! out, and so is a range line with an unknown option. An empty
+    "! option counts as EQ, option and sign are read in any case. Quotes
+    "! in the values are doubled; an excluding line is written as its
+    "! negation and joined with AND.
+    "! @parameter val       | the filter; only name and t_range of an entry are read, the tokens are not
+    "! @parameter with_null | abap_true: an including row EQ with an empty value also selects NULL - ( A = '' OR A IS NULL ), for a column a join or a later added field left without value
+    "! @parameter result    | the conditions without the word WHERE, e.g. ( A = '1' OR A = '2' ) AND ( B LIKE 'X%' ESCAPE '#' ); empty when no entry has a range
     CLASS-METHODS filter_get_sql_where
       IMPORTING
         val           TYPE ty_t_filter_multi
+        with_null     TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE string.
 
@@ -488,6 +499,18 @@ CLASS /z2ui5/cl_lock_context DEFINITION
     " ABAP Cloud: the lock object behind the name through
     " CL_ABAP_LOCK_OBJECT_FACTORY, ENQUEUE or DEQUEUE with the values as
     " parameters - CX_ABAP_FOREIGN_LOCK is subrc 1
+    "! Calls an ENQUEUE_ / DEQUEUE_ module by name with its parameters; subrc, message and the lock owner come back.
+    "! Never raises: every failure comes back in subrc and message. The
+    "! name is not checked - on-premise any function module of that name
+    "! is called, so a name from outside goes through lock_check_function
+    "! first. A value is converted to the type of the parameter of the
+    "! module.
+    "! @parameter val     | the name of the ENQUEUE_ or DEQUEUE_ module, upper or lower case, with its namespace where it has one
+    "! @parameter t_param | the parameters of the module by name and value: the key fields, also MODE_table, _SCOPE, _WAIT; names in any case
+    "! @parameter subrc   | 0 done, 1 another user holds the lock, 4 another exception of the module, 99 the call itself failed
+    "! @parameter result  | abap_true when subrc is 0
+    "! @parameter message | empty on success; else the module name and the reason - locked by the user, the message of the module or the exception
+    "! @parameter owner   | the user holding the lock when subrc is 1; empty for every other outcome
     CLASS-METHODS lock_call_function
       IMPORTING
         val     TYPE clike
@@ -495,7 +518,8 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       EXPORTING
         subrc   TYPE i
         result  TYPE abap_bool
-        message TYPE string.
+        message TYPE string
+        owner   TYPE string.
 
     "! abap_true when val names the ENQUEUE_ or DEQUEUE_ module of an active
     "! lock object (DD25L, aggregate type E) - namespaced names included
@@ -612,6 +636,22 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       IMPORTING
         eventid TYPE clike
         param   TYPE clike OPTIONAL.
+
+    " a float, which a JSON writer never quotes (it IS a double, see
+    " rtti_check_wide_number)
+    CLASS-DATA cv_typedescr_typekind_float   TYPE c LENGTH 1 READ-ONLY.
+
+    "! Converts an ISO language code (EN) to the SAP language key (E).
+    "! Never raises: the result is empty for a code that is neither in
+    "! the built-in list nor in T002 (I_Language on ABAP Cloud), and when
+    "! the table cannot be read.
+    "! @parameter val    | the two-letter ISO code, upper or lower case; blanks around it are ignored
+    "! @parameter result | the internal one-character language key; empty when the code is not known
+    CLASS-METHODS lang_iso_to_sap
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
 
   PROTECTED SECTION.
 
@@ -768,14 +808,6 @@ CLASS /z2ui5/cl_lock_context DEFINITION
 
     " CALL FUNCTION with parameter and exception table, via RFC when
     " destination is given - returns sy-subrc
-    CLASS-METHODS sys_fm_call
-      IMPORTING
-        function      TYPE clike
-        destination   TYPE clike OPTIONAL
-        t_param       TYPE abap_func_parmbind_tab
-        t_exception   TYPE abap_func_excpbind_tab
-      RETURNING
-        VALUE(result) TYPE i.
 
     TYPES:
       BEGIN OF ty_s_attri_cache,
@@ -886,6 +918,18 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    " SAP language key : ISO 639-1 code of the common languages, read by
+    " lang_sap_to_iso and lang_iso_to_sap before T002 is asked. The SAP key
+    " is case-sensitive - lower-case keys are other languages (c Catalan,
+    " i Indonesian, ...) and must never be upper-cased onto this list
+    CONSTANTS cv_lang_map TYPE string VALUE `0:sr;1:zh;2:th;3:ko;4:ro;5:sl;6:hr;7:ms;8:uk;9:et;A:ar;B:he;C:cs;D:de;E:en;F:fr;G:el;H:hu;I:it;J:ja;K:da;L:pl;M:zf;N:nl;O:no;P:pt;Q:sk;R:ru;S:es;T:tr;U:fi;V:sv;W:bg;X:lt;Y:lv`.
+
+    CLASS-METHODS sys_langu
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
 ENDCLASS.
 
 CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
@@ -906,6 +950,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     cv_typedescr_typekind_date       = cl_abap_typedescr=>typekind_date.
     cv_typedescr_typekind_time       = cl_abap_typedescr=>typekind_time.
     cv_typedescr_typekind_packed     = cl_abap_typedescr=>typekind_packed.
+    cv_typedescr_typekind_float      = cl_abap_typedescr=>typekind_float.
     cv_typedescr_typekind_char       = cl_abap_typedescr=>typekind_char.
     cv_typedescr_typekind_num        = cl_abap_typedescr=>typekind_num.
     cv_typedescr_typekind_string     = cl_abap_typedescr=>typekind_string.
@@ -1082,14 +1127,24 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    CASE lo_type->kind.
-      WHEN cl_abap_typedescr=>kind_struct.
-        lo_struct = CAST #( lo_type ).
-      WHEN cl_abap_typedescr=>kind_table.
-        lo_struct = CAST #( CAST cl_abap_tabledescr( lo_type )->get_table_line_type( ) ).
-      WHEN OTHERS.
-        lo_struct ?= lo_type.
-    ENDCASE.
+    " a scalar, a table of scalars and a reference to one have no
+    " components: the failing cast leaves as the exception of this catalog,
+    " not as CX_SY_MOVE_CAST_ERROR
+    TRY.
+        CASE lo_type->kind.
+          WHEN cl_abap_typedescr=>kind_struct.
+            lo_struct = CAST #( lo_type ).
+          WHEN cl_abap_typedescr=>kind_table.
+            lo_struct = CAST #( CAST cl_abap_tabledescr( lo_type )->get_table_line_type( ) ).
+          WHEN OTHERS.
+            lo_struct ?= lo_type.
+        ENDCASE.
+      CATCH cx_sy_move_cast_error INTO DATA(lx_cast).
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val      = `RTTI_GET_T_ATTRI_BY_ANY: val is no structure and no table of structures`
+            previous = lx_cast.
+    ENDTRY.
 
     " descriptor instances are singletons per type, so the identity check
     " guards against absolute names reused by other (local/anonymous) types
@@ -1144,7 +1199,16 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         IF lv_cond IS INITIAL.
           CONTINUE.
         ENDIF.
-        IF ls_range-sign = `E`.
+        " a NULL is no empty value in SQL: A = '' misses the rows a join or a
+        " field added later left without one. An excluding row needs nothing -
+        " A <> '' is not true for a NULL either
+        IF with_null = abap_true
+            AND to_upper( ls_range-sign ) <> `E`
+            AND ( to_upper( ls_range-option ) = `EQ` OR ls_range-option IS INITIAL )
+            AND ls_range-low IS INITIAL.
+          lv_cond = |( { lv_cond } OR { ls_filter-name } IS NULL )|.
+        ENDIF.
+        IF to_upper( ls_range-sign ) = `E`.
           lv_exclude = COND #( WHEN lv_exclude IS INITIAL THEN lv_cond
                                ELSE |{ lv_exclude } AND { lv_cond }| ).
         ELSE.
@@ -1184,9 +1248,15 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
                              sub  = `'`
                              with = `''`
                              occ  = 0 ).
-    DATA(lv_option) = range-option.
+    " a row appended with sign and low only, or one with `eq`: the token
+    " list and range_check read both as EQ, here the row fell out of the
+    " WHERE and the SELECT answered with rows the filter does not allow
+    DATA(lv_option) = to_upper( range-option ).
+    IF lv_option IS INITIAL.
+      lv_option = `EQ`.
+    ENDIF.
 
-    IF range-sign = `E`.
+    IF to_upper( range-sign ) = `E`.
       lv_option = filter_option_negate( lv_option ).
     ENDIF.
 
@@ -2065,6 +2135,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
 
   METHOD dyn_call.
 
+    DATA lo_descr  TYPE REF TO cl_abap_typedescr.
     DATA lo_class  TYPE REF TO cl_abap_objectdescr.
     DATA lo_owner  TYPE REF TO cl_abap_objectdescr.
     DATA lo_type   TYPE REF TO cl_abap_datadescr.
@@ -2079,20 +2150,31 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     DATA(lv_name) = to_upper( name ).
     DATA(lv_class_name) = to_upper( CONV string( class_name ) ).
     IF obj IS BOUND.
-      lo_class ?= cl_abap_typedescr=>describe_by_object_ref( obj ).
+      " REFERENCE_IS_INITIAL - see rtti_get_t_attri_by_oref
+      cl_abap_typedescr=>describe_by_object_ref( EXPORTING  p_object_ref         = obj
+                                                 RECEIVING  p_descr_ref          = lo_descr
+                                                 EXCEPTIONS reference_is_initial = 1
+                                                            OTHERS               = 2 ).
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val = `RTTI_REFERENCE_IS_INITIAL`.
+      ENDIF.
+      lo_class ?= lo_descr.
     ELSE.
       lo_class ?= rtti_describe_by_name( lv_class_name ).
     ENDIF.
     lo_owner = lo_class.
 
     ASSIGN lo_class->methods[ name = lv_name ] TO <ls_method>.
-    IF sy-subrc = 0.
+    IF <ls_method> IS ASSIGNED.
       lv_member = lv_name.
     ELSE.
       LOOP AT lo_class->interfaces INTO DATA(ls_intf).
-        lo_owner ?= cl_abap_typedescr=>describe_by_name( ls_intf-name ).
+        lo_owner ?= rtti_describe_by_name( ls_intf-name ).
+        UNASSIGN <ls_method>.
         ASSIGN lo_owner->methods[ name = lv_name ] TO <ls_method>.
-        IF sy-subrc = 0.
+        IF <ls_method> IS ASSIGNED.
           lv_member = |{ ls_intf-name }~{ lv_name }|.
           EXIT.
         ENDIF.
@@ -2107,11 +2189,12 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         DATA(lv_static) = |{ lv_class_name }=>{ lv_name }|.
         ASSIGN (lv_static) TO <attr>.
       ENDIF.
-      IF sy-subrc <> 0 AND obj IS BOUND.
+      IF <attr> IS NOT ASSIGNED AND obj IS BOUND.
         LOOP AT lo_class->interfaces INTO ls_intf.
           DATA(lv_attr) = |{ ls_intf-name }~{ lv_name }|.
+          UNASSIGN <attr>.
           ASSIGN obj->(lv_attr) TO <attr>.
-          IF sy-subrc = 0.
+          IF <attr> IS ASSIGNED.
             EXIT.
           ENDIF.
         ENDLOOP.
@@ -2128,10 +2211,22 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     " the values the caller passes in: typed like the parameter - a dynamic
     " call does not convert, a string for a CHAR parameter is a dump
     LOOP AT t_param INTO DATA(ls_in).
+      UNASSIGN <ls_param>.
       ASSIGN <ls_method>-parameters[ name = to_upper( ls_in-name ) ] TO <ls_param>.
-      IF sy-subrc = 0 AND ls_in-kind = cl_abap_objectdescr=>exporting AND ls_in-value IS BOUND.
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
+      IF <ls_param> IS ASSIGNED AND ls_in-kind = cl_abap_objectdescr=>exporting AND ls_in-value IS BOUND.
+        " PARAMETER_NOT_FOUND and METHOD_NOT_FOUND are classic exceptions:
+        " called functionally, they end the program where no CATCH sees them
+        lo_owner->get_method_parameter_type( EXPORTING  p_method_name       = <ls_method>-name
+                                                        p_parameter_name    = <ls_param>-name
+                                             RECEIVING  p_descr_ref         = lo_type
+                                             EXCEPTIONS parameter_not_found = 1
+                                                        method_not_found    = 2
+                                                        OTHERS              = 3 ).
+        IF sy-subrc <> 0.
+          RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+            EXPORTING
+              val = |DYN_CALL: no type for parameter { <ls_param>-name } of { <ls_method>-name }|.
+        ENDIF.
         ASSIGN ls_in-value->* TO <arg>.
         ls_in-value = dyn_value( type = lo_type
                                  val  = <arg> ).
@@ -2146,9 +2241,20 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
+      " every parameter of the method has a type - see the loop above
+      lo_owner->get_method_parameter_type( EXPORTING  p_method_name       = <ls_method>-name
+                                                      p_parameter_name    = <ls_param>-name
+                                           RECEIVING  p_descr_ref         = lo_type
+                                           EXCEPTIONS parameter_not_found = 1
+                                                      method_not_found    = 2
+                                                      OTHERS              = 3 ).
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val = |DYN_CALL: no type for parameter { <ls_param>-name } of { <ls_method>-name }|.
+      ENDIF.
+
       IF <ls_param>-parm_kind = cl_abap_objectdescr=>returning.
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
         CREATE DATA result TYPE HANDLE lo_type.
         INSERT VALUE #( name  = <ls_param>-name
                         kind  = cl_abap_objectdescr=>receiving
@@ -2159,8 +2265,6 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
           AND lr_arg IS NOT BOUND
           AND ( ( arg_name IS INITIAL AND <ls_param>-is_optional = abap_false )
              OR <ls_param>-name = to_upper( arg_name ) ).
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
         lr_arg = dyn_value( type = lo_type
                             val  = arg ).
         INSERT VALUE #( name  = <ls_param>-name
@@ -2209,13 +2313,14 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         LOOP AT <lt_in> ASSIGNING <ls_in>.
           CREATE DATA lr_line TYPE HANDLE lo_line_type.
           ASSIGN lr_line->* TO <line>.
-          IF lo_line_type->kind = cl_abap_typedescr=>kind_ref.
-            <line> ?= <ls_in>.
-          ELSEIF lo_line_type->kind = cl_abap_typedescr=>kind_struct.
-            MOVE-CORRESPONDING <ls_in> TO <line>.
-          ELSE.
-            <line> = <ls_in>.
-          ENDIF.
+          CASE lo_line_type->kind.
+            WHEN cl_abap_typedescr=>kind_ref.
+              <line> ?= <ls_in>.
+            WHEN cl_abap_typedescr=>kind_struct.
+              MOVE-CORRESPONDING <ls_in> TO <line>.
+            WHEN OTHERS.
+              <line> = <ls_in>.
+          ENDCASE.
           INSERT <line> INTO TABLE <lt_out>.
         ENDLOOP.
       WHEN cl_abap_typedescr=>kind_struct.
@@ -2281,6 +2386,8 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     DATA lv_function   TYPE string.
     DATA ls_lock       TYPE ty_s_lock.
 
+    x_raise_on_cloud( `lock_read` ).
+
     TRY.
         CREATE DATA lr_enq TYPE STANDARD TABLE OF (`SEQG3`).
         ASSIGN lr_enq->* TO <lt_enq>.
@@ -2290,8 +2397,10 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         ELSE.
           lv_client = client.
         ENDIF.
-        lv_name  = lock_object.
-        lv_uname = user.
+        " table and user names are upper case in the lock table - a name
+        " given in lower case found no entry
+        lv_name  = to_upper( lock_object ).
+        lv_uname = to_upper( user ).
 
         ls_param-name = `GCLIENT`.
         ls_param-kind = abap_func_exporting.
@@ -2390,6 +2499,10 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     DATA lt_exception  TYPE abap_func_excpbind_tab.
     DATA ls_exception  TYPE abap_func_excpbind.
     DATA lv_function   TYPE string.
+
+    " the lock table is not there on ABAP Cloud: abap_false read as
+    " "ENQUE_DELETE refused them"
+    x_raise_on_cloud( `lock_delete_entries` ).
 
     TRY.
         CREATE DATA lr_enq TYPE STANDARD TABLE OF (`SEQG3`).
@@ -2515,7 +2628,9 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     lv_msgv2 = v2.
     lv_msgv3 = v3.
     lv_msgv4 = v4.
-    lv_langu = langu.
+    " a two-letter ISO code is the SAP key first: moved as it is, `ES` was
+    " cut to `E` and read the English text
+    lv_langu = sys_langu( langu ).
 
     " another language than the logon one: the text from T100, the
     " variables put in as MESSAGE does (&1..&4, or & in their order)
@@ -2579,6 +2694,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     CLEAR subrc.
     CLEAR result.
     CLEAR message.
+    CLEAR owner.
     lv_function = c_trim_upper( val ).
     " the name without a namespace in front (/ABC/ENQUEUE_EZOBJ): ENQUEUE_
     " or DEQUEUE_ is read from there, the lock object keeps the namespace
@@ -2668,13 +2784,14 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
           " released
           IF subrc = 1.
             ASSIGN lx_cloud->(`USER_NAME`) TO <owner>.
-            IF sy-subrc = 0.
+            IF <owner> IS ASSIGNED.
               gv_lock_owner = <owner>.
             ENDIF.
           ENDIF.
       ENDTRY.
       result = xsdbool( subrc = 0 ).
       IF subrc = 1.
+        owner = gv_lock_owner.
         message = |{ lv_function }: locked by { gv_lock_owner }|.
       ELSEIF subrc <> 0 AND lx_cloud IS BOUND.
         message = |{ lv_function }: { lx_cloud->get_text( ) }|.
@@ -2735,6 +2852,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         " the kernel names the user holding the lock in the first message
         " variable; any other failure has the message of the module
         IF subrc = 1.
+          owner = sy-msgv1.
           message = |{ lv_function }: locked by { sy-msgv1 }|.
         ELSEIF subrc <> 0 AND sy-msgid IS NOT INITIAL.
           message = |{ lv_function }: { text_get( msgid = sy-msgid
@@ -2827,53 +2945,48 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD sys_fm_call.
-
-    DATA lv_function    TYPE c LENGTH 30.
-    DATA lv_destination TYPE c LENGTH 32.
-
-    lv_function    = c_trim_upper( function ).
-    lv_destination = destination.
-
-    IF lv_destination IS INITIAL.
-      CALL FUNCTION lv_function
-        PARAMETER-TABLE t_param
-        EXCEPTION-TABLE t_exception.
-    ELSE.
-      CALL FUNCTION lv_function
-        DESTINATION lv_destination
-        PARAMETER-TABLE t_param
-        EXCEPTION-TABLE t_exception.
-    ENDIF.
-    result = sy-subrc.
-
-  ENDMETHOD.
-
   METHOD sys_fm_get_interface.
 
-    DATA lr_params TYPE REF TO data.
-    DATA lv_funcname TYPE c LENGTH 30.
+    DATA lr_params      TYPE REF TO data.
+    DATA lv_funcname    TYPE c LENGTH 30.
+    DATA lv_destination TYPE c LENGTH 32.
+    DATA lv_fm          TYPE string.
     FIELD-SYMBOLS <params> TYPE STANDARD TABLE.
     FIELD-SYMBOLS <param>  TYPE any.
     FIELD-SYMBOLS <field>  TYPE any.
 
-    lv_funcname = c_trim_upper( function ).
+    lv_funcname    = c_trim_upper( function ).
+    lv_destination = destination.
     CREATE DATA lr_params TYPE STANDARD TABLE OF (`RFC_FUNINT`).
     ASSIGN lr_params->* TO <params>.
 
-    DATA(lt_param) = VALUE abap_func_parmbind_tab(
-        ( name = `FUNCNAME` kind = abap_func_exporting value = REF #( lv_funcname ) )
-        ( name = `PARAMS`   kind = abap_func_tables    value = lr_params ) ).
-    DATA(lt_exception) = VALUE abap_func_excpbind_tab( ( name = `FU_NOT_FOUND` value = 1 )
-                                                        ( name = `OTHERS`       value = 2 ) ).
-    IF destination IS INITIAL.
-      INSERT VALUE #( name  = `ERROR_MESSAGE`
-                      value = 3 ) INTO TABLE lt_exception.
+    " a static parameter list: RFC takes no parameter table below 7.57
+    " (sys_fm_call), the name stays dynamic for ABAP Cloud
+    lv_fm = `RFC_GET_FUNCTION_INTERFACE`.
+    IF lv_destination IS INITIAL.
+      CALL FUNCTION lv_fm
+        EXPORTING
+          funcname      = lv_funcname
+        TABLES
+          params        = <params>
+        EXCEPTIONS
+          fu_not_found  = 1
+          error_message = 3
+          OTHERS        = 2.
+    ELSE.
+      CALL FUNCTION lv_fm
+        DESTINATION lv_destination
+        EXPORTING
+          funcname              = lv_funcname
+        TABLES
+          params                = <params>
+        EXCEPTIONS
+          fu_not_found          = 1
+          system_failure        = 2
+          communication_failure = 2
+          OTHERS                = 2.
     ENDIF.
-    IF sys_fm_call( function    = `RFC_GET_FUNCTION_INTERFACE`
-                    destination = destination
-                    t_param     = lt_param
-                    t_exception = lt_exception ) <> 0.
+    IF sy-subrc <> 0.
       RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |function module { lv_funcname } not found|.
@@ -3145,6 +3258,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
             SELECT viewname, tabname, tabpos
               FROM (lv_tab_table)
               WHERE (lv_where_table)
+              ORDER BY viewname, tabpos
               INTO CORRESPONDING FIELDS OF TABLE @lt_part.
             INSERT LINES OF lt_part INTO TABLE lt_table.
             CLEAR lv_in.
@@ -3288,6 +3402,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
             SELECT bname, name_textc
               FROM (lv_tab_addr)
               WHERE (lv_where_addr)
+              ORDER BY bname
               INTO CORRESPONDING FIELDS OF TABLE @lt_part.
             INSERT LINES OF lt_part INTO TABLE lt_addr.
             CLEAR lv_in.
@@ -3297,10 +3412,12 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
       CATCH cx_root ##NO_HANDLER.
     ENDTRY.
 
+    FIELD-SYMBOLS <addr> LIKE LINE OF lt_addr.
     LOOP AT lt_usr02 INTO ls_usr02.
       DATA(ls_user) = VALUE ty_s_user( name = c_trim( CONV string( ls_usr02-bname ) ) ).
-      ASSIGN lt_addr[ bname = ls_usr02-bname ] TO FIELD-SYMBOL(<addr>).
-      IF sy-subrc = 0.
+      UNASSIGN <addr>.
+      ASSIGN lt_addr[ bname = ls_usr02-bname ] TO <addr>.
+      IF <addr> IS ASSIGNED.
         ls_user-full_name = c_trim( CONV string( <addr>-name_textc ) ).
       ENDIF.
       INSERT ls_user INTO TABLE result.
@@ -3347,6 +3464,52 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
       RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |job_event_raise: { lv_eventid } could not be raised (sy-subrc { lv_subrc })|.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD lang_iso_to_sap.
+
+    " ISO 639-1 codes are case-insensitive, the SAP key comes back as T002
+    " or the map has it
+    DATA(lv_iso) = to_lower( c_trim( val ) ).
+
+    SPLIT cv_lang_map AT `;` INTO TABLE DATA(lt_pairs).
+    LOOP AT lt_pairs INTO DATA(lv_pair).
+      SPLIT lv_pair AT `:` INTO DATA(lv_key) DATA(lv_map_iso).
+      IF lv_map_iso = lv_iso.
+        result = lv_key.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+
+    TRY.
+        DATA(lv_laiso) = to_upper( lv_iso ).
+        " the released view on ABAP Cloud, where T002 cannot be read
+        IF check_abap_cloud( ) = abap_true.
+          DATA(lv_view) = `I_LANGUAGE`.
+          SELECT SINGLE language FROM (lv_view) WHERE languageisocode = @lv_laiso INTO @result.
+        ELSE.
+          DATA(lv_tab) = `T002`.
+          SELECT SINGLE spras FROM (lv_tab) WHERE laiso = @lv_laiso INTO @result.
+        ENDIF.
+        IF sy-subrc <> 0.
+          CLEAR result.
+        ENDIF.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD sys_langu.
+
+    " a two-letter ISO code (EN, DE) becomes the one-letter SAP key
+    DATA(lv_val) = c_trim( CONV string( val ) ).
+    IF strlen( lv_val ) = 2.
+      result = lang_iso_to_sap( lv_val ).
+    ELSE.
+      result = lv_val.
     ENDIF.
 
   ENDMETHOD.
