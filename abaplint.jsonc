@@ -73,7 +73,10 @@
     "check_abstract": true,
     "check_text_elements": true,
     "check_transformation_exists": true,
-    "classic_exceptions_overlap": true,
+    "classic_exceptions_overlap": {
+      // the vendored abap-util copy stays byte-close to the master (AGENTS.md)
+      "exclude": ["z2ui5_cl_lock_context"]
+    },
     "clear_exporting_parameters": true,
     "cloud_types": true,
     "colon_missing_space": true,

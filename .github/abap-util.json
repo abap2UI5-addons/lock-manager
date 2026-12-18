@@ -1,6 +1,6 @@
 {
-  "master": "abap-util/abap-util",
-  "commit": "7a5fb6ef726d5dc45cb2fe074285eb3b65cc9dd6",
+  "master": "abap-util/technical-api",
+  "commit": "0c3d62293acdf75a03a1faa4b9b8dddca2147574",
   "rename": [
     [
       "z2ui5_cl_lock_context",
@@ -15,10 +15,7 @@
     {
       "copy": "src/z2ui5_cl_lock_context.clas.abap",
       "master": "src/zabaputil_cl_util_util_context.clas.abap",
-      "trimmed": true,
-      "settled": {
-        "class_constructor": "sets only the attributes this trimmed copy keeps; the master also sets cv_typedescr_typekind_float, which no method here reads"
-      }
+      "trimmed": true
     },
     {
       "copy": "src/z2ui5_cx_lock_error.clas.abap",
