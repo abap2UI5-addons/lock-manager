@@ -122,9 +122,20 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       RETURNING
         VALUE(result) TYPE abap_component_tab.
 
+    "! Renders a filter as the WHERE clause of a dynamic SELECT.
+    "! Never raises: an entry without a range, without a name or with a
+    "! name of other characters than letters, digits, _ and / is left
+    "! out, and so is a range line with an unknown option. An empty
+    "! option counts as EQ, option and sign are read in any case. Quotes
+    "! in the values are doubled; an excluding line is written as its
+    "! negation and joined with AND.
+    "! @parameter val       | the filter; only name and t_range of an entry are read, the tokens are not
+    "! @parameter with_null | abap_true: an including row EQ with an empty value also selects NULL - ( A = '' OR A IS NULL ), for a column a join or a later added field left without value
+    "! @parameter result    | the conditions without the word WHERE, e.g. ( A = '1' OR A = '2' ) AND ( B LIKE 'X%' ESCAPE '#' ); empty when no entry has a range
     CLASS-METHODS filter_get_sql_where
       IMPORTING
         val           TYPE ty_t_filter_multi
+        with_null     TYPE abap_bool DEFAULT abap_false
       RETURNING
         VALUE(result) TYPE string.
 
@@ -488,6 +499,18 @@ CLASS /z2ui5/cl_lock_context DEFINITION
     " ABAP Cloud: the lock object behind the name through
     " CL_ABAP_LOCK_OBJECT_FACTORY, ENQUEUE or DEQUEUE with the values as
     " parameters - CX_ABAP_FOREIGN_LOCK is subrc 1
+    "! Calls an ENQUEUE_ / DEQUEUE_ module by name with its parameters; subrc, message and the lock owner come back.
+    "! Never raises: every failure comes back in subrc and message. The
+    "! name is not checked - on-premise any function module of that name
+    "! is called, so a name from outside goes through lock_check_function
+    "! first. A value is converted to the type of the parameter of the
+    "! module.
+    "! @parameter val     | the name of the ENQUEUE_ or DEQUEUE_ module, upper or lower case, with its namespace where it has one
+    "! @parameter t_param | the parameters of the module by name and value: the key fields, also MODE_table, _SCOPE, _WAIT; names in any case
+    "! @parameter subrc   | 0 done, 1 another user holds the lock, 4 another exception of the module, 99 the call itself failed
+    "! @parameter result  | abap_true when subrc is 0
+    "! @parameter message | empty on success; else the module name and the reason - locked by the user, the message of the module or the exception
+    "! @parameter owner   | the user holding the lock when subrc is 1; empty for every other outcome
     CLASS-METHODS lock_call_function
       IMPORTING
         val     TYPE clike
@@ -495,7 +518,8 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       EXPORTING
         subrc   TYPE i
         result  TYPE abap_bool
-        message TYPE string.
+        message TYPE string
+        owner   TYPE string.
 
     "! abap_true when val names the ENQUEUE_ or DEQUEUE_ module of an active
     "! lock object (DD25L, aggregate type E) - namespaced names included
@@ -612,6 +636,22 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       IMPORTING
         eventid TYPE clike
         param   TYPE clike OPTIONAL.
+
+    " a float, which a JSON writer never quotes (it IS a double, see
+    " rtti_check_wide_number)
+    CLASS-DATA cv_typedescr_typekind_float   TYPE c LENGTH 1 READ-ONLY.
+
+    "! Converts an ISO language code (EN) to the SAP language key (E).
+    "! Never raises: the result is empty for a code that is neither in
+    "! the built-in list nor in T002 (I_Language on ABAP Cloud), and when
+    "! the table cannot be read.
+    "! @parameter val    | the two-letter ISO code, upper or lower case; blanks around it are ignored
+    "! @parameter result | the internal one-character language key; empty when the code is not known
+    CLASS-METHODS lang_iso_to_sap
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
 
   PROTECTED SECTION.
 
@@ -768,14 +808,6 @@ CLASS /z2ui5/cl_lock_context DEFINITION
 
     " CALL FUNCTION with parameter and exception table, via RFC when
     " destination is given - returns sy-subrc
-    CLASS-METHODS sys_fm_call
-      IMPORTING
-        function      TYPE clike
-        destination   TYPE clike OPTIONAL
-        t_param       TYPE abap_func_parmbind_tab
-        t_exception   TYPE abap_func_excpbind_tab
-      RETURNING
-        VALUE(result) TYPE i.
 
     TYPES:
       BEGIN OF ty_s_attri_cache,
@@ -886,6 +918,18 @@ CLASS /z2ui5/cl_lock_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    " SAP language key : ISO 639-1 code of the common languages, read by
+    " lang_sap_to_iso and lang_iso_to_sap before T002 is asked. The SAP key
+    " is case-sensitive - lower-case keys are other languages (c Catalan,
+    " i Indonesian, ...) and must never be upper-cased onto this list
+    CONSTANTS cv_lang_map TYPE string VALUE `0:sr;1:zh;2:th;3:ko;4:ro;5:sl;6:hr;7:ms;8:uk;9:et;A:ar;B:he;C:cs;D:de;E:en;F:fr;G:el;H:hu;I:it;J:ja;K:da;L:pl;M:zf;N:nl;O:no;P:pt;Q:sk;R:ru;S:es;T:tr;U:fi;V:sv;W:bg;X:lt;Y:lv`.
+
+    CLASS-METHODS sys_langu
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
 ENDCLASS.
 
 CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
@@ -906,6 +950,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     cv_typedescr_typekind_date       = cl_abap_typedescr=>typekind_date.
     cv_typedescr_typekind_time       = cl_abap_typedescr=>typekind_time.
     cv_typedescr_typekind_packed     = cl_abap_typedescr=>typekind_packed.
+    cv_typedescr_typekind_float      = cl_abap_typedescr=>typekind_float.
     cv_typedescr_typekind_char       = cl_abap_typedescr=>typekind_char.
     cv_typedescr_typekind_num        = cl_abap_typedescr=>typekind_num.
     cv_typedescr_typekind_string     = cl_abap_typedescr=>typekind_string.
@@ -1071,9 +1116,10 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
     DATA lo_type          TYPE REF TO cl_abap_typedescr.
     " declared, not CONV string( ) - see error_get_attributes
     DATA lv_absolute_name TYPE string.
-        DATA temp4 TYPE REF TO cl_abap_structdescr.
-        DATA temp5 TYPE REF TO cl_abap_structdescr.
-        DATA temp1 TYPE REF TO cl_abap_tabledescr.
+            DATA temp4 TYPE REF TO cl_abap_structdescr.
+            DATA temp5 TYPE REF TO cl_abap_structdescr.
+            DATA temp1 TYPE REF TO cl_abap_tabledescr.
+        DATA lx_cast TYPE REF TO cx_sy_move_cast_error.
     FIELD-SYMBOLS <ls_attri_cache> TYPE /z2ui5/cl_lock_context=>ty_s_attri_cache.
       DATA temp6 TYPE /z2ui5/cl_lock_context=>ty_s_attri_cache.
 
@@ -1096,17 +1142,27 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    CASE lo_type->kind.
-      WHEN cl_abap_typedescr=>kind_struct.
-        temp4 ?= lo_type.
-        lo_struct = temp4.
-      WHEN cl_abap_typedescr=>kind_table.
-        temp1 ?= lo_type.
-        temp5 ?= temp1->get_table_line_type( ).
-        lo_struct = temp5.
-      WHEN OTHERS.
-        lo_struct ?= lo_type.
-    ENDCASE.
+    " a scalar, a table of scalars and a reference to one have no
+    " components: the failing cast leaves as the exception of this catalog,
+    " not as CX_SY_MOVE_CAST_ERROR
+    TRY.
+        CASE lo_type->kind.
+          WHEN cl_abap_typedescr=>kind_struct.
+            temp4 ?= lo_type.
+            lo_struct = temp4.
+          WHEN cl_abap_typedescr=>kind_table.
+            temp1 ?= lo_type.
+            temp5 ?= temp1->get_table_line_type( ).
+            lo_struct = temp5.
+          WHEN OTHERS.
+            lo_struct ?= lo_type.
+        ENDCASE.
+      CATCH cx_sy_move_cast_error INTO lx_cast.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val      = `RTTI_GET_T_ATTRI_BY_ANY: val is no structure and no table of structures`
+            previous = lx_cast.
+    ENDTRY.
 
     " descriptor instances are singletons per type, so the identity check
     " guards against absolute names reused by other (local/anonymous) types
@@ -1172,7 +1228,16 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
         IF lv_cond IS INITIAL.
           CONTINUE.
         ENDIF.
-        IF ls_range-sign = `E`.
+        " a NULL is no empty value in SQL: A = '' misses the rows a join or a
+        " field added later left without one. An excluding row needs nothing -
+        " A <> '' is not true for a NULL either
+        IF with_null = abap_true
+            AND to_upper( ls_range-sign ) <> `E`
+            AND ( to_upper( ls_range-option ) = `EQ` OR ls_range-option IS INITIAL )
+            AND ls_range-low IS INITIAL.
+          lv_cond = |( { lv_cond } OR { ls_filter-name } IS NULL )|.
+        ENDIF.
+        IF to_upper( ls_range-sign ) = `E`.
           IF lv_exclude IS INITIAL.
             temp7 = lv_cond.
           ELSE.
@@ -1216,7 +1281,7 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
 
     DATA lv_low TYPE string.
     DATA lv_high TYPE string.
-    DATA lv_option LIKE range-option.
+    DATA lv_option TYPE string.
     DATA lv_like TYPE string.
     DATA lv_pos TYPE i.
     DATA lv_len TYPE i.
@@ -1229,9 +1294,15 @@ CLASS /z2ui5/cl_lock_context IMPLEMENTATION.
                              sub  = `'`
                              with = `''`
                              occ  = 0 ).
-    lv_option = range-option.
+    " a row appended with sign and low only, or one with `eq`: the token
+    " list and range_check read both as EQ, here the row fell out of the
+    " WHERE and the SELECT answered with rows the filter does not allow
+    lv_option = to_upper( range-option ).
+    IF lv_option IS INITIAL.
+      lv_option = `EQ`.
+    ENDIF.
 
-    IF range-sign = `E`.
+    IF to_upper( range-sign ) = `E`.
       lv_option = filter_option_negate( lv_option ).
     ENDIF.
 
@@ -2245,6 +2316,7 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
 
   METHOD dyn_call.
 
+    DATA lo_descr  TYPE REF TO cl_abap_typedescr.
     DATA lo_class  TYPE REF TO cl_abap_objectdescr.
     DATA lo_owner  TYPE REF TO cl_abap_objectdescr.
     DATA lo_type   TYPE REF TO cl_abap_datadescr.
@@ -2265,26 +2337,38 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     DATA ls_in LIKE LINE OF t_param.
       DATA temp41 TYPE string.
       DATA temp42 LIKE sy-subrc.
-        DATA temp43 TYPE abap_parmbind.
+      DATA temp43 LIKE sy-subrc.
         DATA temp44 TYPE abap_parmbind.
+        DATA temp45 TYPE abap_parmbind.
     lv_name = to_upper( name ).
     temp40 = class_name.
     lv_class_name = to_upper( temp40 ).
     IF obj IS BOUND.
-      lo_class ?= cl_abap_typedescr=>describe_by_object_ref( obj ).
+      " REFERENCE_IS_INITIAL - see rtti_get_t_attri_by_oref
+      cl_abap_typedescr=>describe_by_object_ref( EXPORTING  p_object_ref         = obj
+                                                 RECEIVING  p_descr_ref          = lo_descr
+                                                 EXCEPTIONS reference_is_initial = 1
+                                                            OTHERS               = 2 ).
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val = `RTTI_REFERENCE_IS_INITIAL`.
+      ENDIF.
+      lo_class ?= lo_descr.
     ELSE.
       lo_class ?= rtti_describe_by_name( lv_class_name ).
     ENDIF.
     lo_owner = lo_class.
 
     READ TABLE lo_class->methods WITH KEY name = lv_name ASSIGNING <ls_method>.
-    IF sy-subrc = 0.
+    IF <ls_method> IS ASSIGNED.
       lv_member = lv_name.
     ELSE.
       LOOP AT lo_class->interfaces INTO ls_intf.
-        lo_owner ?= cl_abap_typedescr=>describe_by_name( ls_intf-name ).
+        lo_owner ?= rtti_describe_by_name( ls_intf-name ).
+        UNASSIGN <ls_method>.
         READ TABLE lo_owner->methods WITH KEY name = lv_name ASSIGNING <ls_method>.
-        IF sy-subrc = 0.
+        IF <ls_method> IS ASSIGNED.
           lv_member = |{ ls_intf-name }~{ lv_name }|.
           EXIT.
         ENDIF.
@@ -2299,11 +2383,12 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
         lv_static = |{ lv_class_name }=>{ lv_name }|.
         ASSIGN (lv_static) TO <attr>.
       ENDIF.
-      IF sy-subrc <> 0 AND obj IS BOUND.
+      IF <attr> IS NOT ASSIGNED AND obj IS BOUND.
         LOOP AT lo_class->interfaces INTO ls_intf.
           lv_attr = |{ ls_intf-name }~{ lv_name }|.
+          UNASSIGN <attr>.
           ASSIGN obj->(lv_attr) TO <attr>.
-          IF sy-subrc = 0.
+          IF <attr> IS ASSIGNED.
             EXIT.
           ENDIF.
         ENDLOOP.
@@ -2320,11 +2405,23 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     " the values the caller passes in: typed like the parameter - a dynamic
     " call does not convert, a string for a CHAR parameter is a dump
     LOOP AT t_param INTO ls_in.
+      UNASSIGN <ls_param>.
       temp41 = to_upper( ls_in-name ).
       READ TABLE <ls_method>-parameters WITH KEY name = temp41 ASSIGNING <ls_param>.
-      IF sy-subrc = 0 AND ls_in-kind = cl_abap_objectdescr=>exporting AND ls_in-value IS BOUND.
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
+      IF <ls_param> IS ASSIGNED AND ls_in-kind = cl_abap_objectdescr=>exporting AND ls_in-value IS BOUND.
+        " PARAMETER_NOT_FOUND and METHOD_NOT_FOUND are classic exceptions:
+        " called functionally, they end the program where no CATCH sees them
+        lo_owner->get_method_parameter_type( EXPORTING  p_method_name       = <ls_method>-name
+                                                        p_parameter_name    = <ls_param>-name
+                                             RECEIVING  p_descr_ref         = lo_type
+                                             EXCEPTIONS parameter_not_found = 1
+                                                        method_not_found    = 2
+                                                        OTHERS              = 3 ).
+        IF sy-subrc <> 0.
+          RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+            EXPORTING
+              val = |DYN_CALL: no type for parameter { <ls_param>-name } of { <ls_method>-name }|.
+        ENDIF.
         ASSIGN ls_in-value->* TO <arg>.
         ls_in-value = dyn_value( type = lo_type
                                  val  = <arg> ).
@@ -2335,36 +2432,47 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     ENDLOOP.
     LOOP AT <ls_method>-parameters ASSIGNING <ls_param>.
 
+      temp43 = sy-subrc.
       READ TABLE lt_param WITH KEY name = <ls_param>-name TRANSPORTING NO FIELDS.
       temp42 = sy-subrc.
+      sy-subrc = temp43.
       IF temp42 = 0.
         CONTINUE.
       ENDIF.
 
+      " every parameter of the method has a type - see the loop above
+      lo_owner->get_method_parameter_type( EXPORTING  p_method_name       = <ls_method>-name
+                                                      p_parameter_name    = <ls_param>-name
+                                           RECEIVING  p_descr_ref         = lo_type
+                                           EXCEPTIONS parameter_not_found = 1
+                                                      method_not_found    = 2
+                                                      OTHERS              = 3 ).
+      IF sy-subrc <> 0.
+        RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
+          EXPORTING
+            val = |DYN_CALL: no type for parameter { <ls_param>-name } of { <ls_method>-name }|.
+      ENDIF.
+
       IF <ls_param>-parm_kind = cl_abap_objectdescr=>returning.
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
         CREATE DATA result TYPE HANDLE lo_type.
-        CLEAR temp43.
-        temp43-name = <ls_param>-name.
-        temp43-kind = cl_abap_objectdescr=>receiving.
-        temp43-value = result.
-        INSERT temp43 INTO TABLE lt_param.
+        CLEAR temp44.
+        temp44-name = <ls_param>-name.
+        temp44-kind = cl_abap_objectdescr=>receiving.
+        temp44-value = result.
+        INSERT temp44 INTO TABLE lt_param.
 
       ELSEIF <ls_param>-parm_kind = cl_abap_objectdescr=>importing
           AND arg IS SUPPLIED
           AND lr_arg IS NOT BOUND
           AND ( ( arg_name IS INITIAL AND <ls_param>-is_optional = abap_false )
              OR <ls_param>-name = to_upper( arg_name ) ).
-        lo_type = lo_owner->get_method_parameter_type( p_method_name    = <ls_method>-name
-                                                       p_parameter_name = <ls_param>-name ).
         lr_arg = dyn_value( type = lo_type
                             val  = arg ).
-        CLEAR temp44.
-        temp44-name = <ls_param>-name.
-        temp44-kind = cl_abap_objectdescr=>exporting.
-        temp44-value = lr_arg.
-        INSERT temp44 INTO TABLE lt_param.
+        CLEAR temp45.
+        temp45-name = <ls_param>-name.
+        temp45-kind = cl_abap_objectdescr=>exporting.
+        temp45-value = lr_arg.
+        INSERT temp45 INTO TABLE lt_param.
       ENDIF.
 
     ENDLOOP.
@@ -2387,7 +2495,7 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     FIELD-SYMBOLS <lt_in>  TYPE ANY TABLE.
     FIELD-SYMBOLS <line>   TYPE any.
     FIELD-SYMBOLS <ls_in>  TYPE any.
-        DATA temp45 TYPE REF TO cl_abap_tabledescr.
+        DATA temp46 TYPE REF TO cl_abap_tabledescr.
         DATA lo_line_type TYPE REF TO cl_abap_datadescr.
 
     TRY.
@@ -2404,20 +2512,21 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
         <value> ?= val.
       WHEN cl_abap_typedescr=>kind_table.
         " a table of filters and the like: one cast per line
-        temp45 ?= type.
-        lo_line_type = temp45->get_table_line_type( ).
+        temp46 ?= type.
+        lo_line_type = temp46->get_table_line_type( ).
         ASSIGN <value> TO <lt_out>.
         ASSIGN val TO <lt_in>.
         LOOP AT <lt_in> ASSIGNING <ls_in>.
           CREATE DATA lr_line TYPE HANDLE lo_line_type.
           ASSIGN lr_line->* TO <line>.
-          IF lo_line_type->kind = cl_abap_typedescr=>kind_ref.
-            <line> ?= <ls_in>.
-          ELSEIF lo_line_type->kind = cl_abap_typedescr=>kind_struct.
-            MOVE-CORRESPONDING <ls_in> TO <line>.
-          ELSE.
-            <line> = <ls_in>.
-          ENDIF.
+          CASE lo_line_type->kind.
+            WHEN cl_abap_typedescr=>kind_ref.
+              <line> ?= <ls_in>.
+            WHEN cl_abap_typedescr=>kind_struct.
+              MOVE-CORRESPONDING <ls_in> TO <line>.
+            WHEN OTHERS.
+              <line> = <ls_in>.
+          ENDCASE.
           INSERT <line> INTO TABLE <lt_out>.
         ENDLOOP.
       WHEN cl_abap_typedescr=>kind_struct.
@@ -2486,6 +2595,8 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
         DATA lx_error TYPE REF TO /z2ui5/cx_lock_error.
         DATA lx_root TYPE REF TO cx_root.
 
+    x_raise_on_cloud( `lock_read` ).
+
     TRY.
         CREATE DATA lr_enq TYPE STANDARD TABLE OF (`SEQG3`).
         ASSIGN lr_enq->* TO <lt_enq>.
@@ -2495,8 +2606,10 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
         ELSE.
           lv_client = client.
         ENDIF.
-        lv_name  = lock_object.
-        lv_uname = user.
+        " table and user names are upper case in the lock table - a name
+        " given in lower case found no entry
+        lv_name  = to_upper( lock_object ).
+        lv_uname = to_upper( user ).
 
         ls_param-name = `GCLIENT`.
         ls_param-kind = abap_func_exporting.
@@ -2596,6 +2709,10 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     DATA ls_exception  TYPE abap_func_excpbind.
     DATA lv_function   TYPE string.
         DATA temp3 TYPE xsdboolean.
+
+    " the lock table is not there on ABAP Cloud: abap_false read as
+    " "ENQUE_DELETE refused them"
+    x_raise_on_cloud( `lock_delete_entries` ).
 
     TRY.
         CREATE DATA lr_enq TYPE STANDARD TABLE OF (`SEQG3`).
@@ -2718,12 +2835,12 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     DATA lv_langu TYPE c LENGTH 1.
     DATA lv_text  TYPE c LENGTH 73.
           DATA lv_tab TYPE string.
-            DATA temp46 TYPE string_table.
+            DATA temp47 TYPE string_table.
             DATA temp1 TYPE string.
             DATA temp2 TYPE string.
             DATA temp3 TYPE string.
             DATA temp4 TYPE string.
-            DATA lt_var LIKE temp46.
+            DATA lt_var LIKE temp47.
               DATA lv_var LIKE LINE OF lt_var.
 
     lv_msgid = msgid.
@@ -2732,7 +2849,9 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
     lv_msgv2 = v2.
     lv_msgv3 = v3.
     lv_msgv4 = v4.
-    lv_langu = langu.
+    " a two-letter ISO code is the SAP key first: moved as it is, `ES` was
+    " cut to `E` and read the English text
+    lv_langu = sys_langu( langu ).
 
     " another language than the logon one: the text from T100, the
     " variables put in as MESSAGE does (&1..&4, or & in their order)
@@ -2743,16 +2862,16 @@ OR rtti_check_typekind_number( lv_type_kind ) = abap_true ).
             WHERE sprsl = lv_langu AND arbgb = lv_msgid AND msgnr = lv_msgno.
           IF sy-subrc = 0.
             result = lv_text.
-            CLEAR temp46.
+            CLEAR temp47.
             temp1 = condense( lv_msgv1 ).
-            INSERT temp1 INTO TABLE temp46.
+            INSERT temp1 INTO TABLE temp47.
             temp2 = condense( lv_msgv2 ).
-            INSERT temp2 INTO TABLE temp46.
+            INSERT temp2 INTO TABLE temp47.
             temp3 = condense( lv_msgv3 ).
-            INSERT temp3 INTO TABLE temp46.
+            INSERT temp3 INTO TABLE temp47.
             temp4 = condense( lv_msgv4 ).
-            INSERT temp4 INTO TABLE temp46.
-            lt_var = temp46.
+            INSERT temp4 INTO TABLE temp47.
+            lt_var = temp47.
             IF result CS `&1` OR result CS `&2` OR result CS `&3` OR result CS `&4`.
               LOOP AT lt_var INTO lv_var.
                 result = replace( val  = result
@@ -2818,16 +2937,16 @@ DATA lt_table_mode TYPE temp3.
       FIELD-SYMBOLS <owner> TYPE any.
           DATA lv_lock_object TYPE string.
             DATA lv_pname TYPE string.
-              DATA temp48 TYPE abap_parmbind.
-              DATA temp49 TYPE ty_s_table_mode.
-              DATA temp50 TYPE ty_s_cloud_param.
-            DATA temp51 LIKE REF TO lt_table_mode.
+              DATA temp49 TYPE abap_parmbind.
+              DATA temp50 TYPE ty_s_table_mode.
+              DATA temp51 TYPE ty_s_cloud_param.
+            DATA temp52 LIKE REF TO lt_table_mode.
 DATA temp2 TYPE abap_parmbind.
-            DATA temp52 TYPE abap_parmname.
+            DATA temp53 TYPE abap_parmname.
           DATA lo_lock TYPE REF TO object.
-          DATA temp53 TYPE string.
+          DATA temp54 TYPE string.
           DATA lx_cloud TYPE REF TO cx_root.
-          DATA temp54 TYPE i.
+          DATA temp55 TYPE i.
       DATA temp5 TYPE xsdboolean.
           DATA ls_interface LIKE LINE OF lt_interface.
         DATA temp6 TYPE xsdboolean.
@@ -2836,6 +2955,7 @@ DATA temp2 TYPE abap_parmbind.
     CLEAR subrc.
     CLEAR result.
     CLEAR message.
+    CLEAR owner.
     lv_function = c_trim_upper( val ).
     " the name without a namespace in front (/ABC/ENQUEUE_EZOBJ): ENQUEUE_
     " or DEQUEUE_ is read from there, the lock object keeps the namespace
@@ -2870,67 +2990,67 @@ DATA temp2 TYPE abap_parmbind.
             ASSIGN lr_value->* TO <value>.
             <value> = ls_lock_param-value.
             IF lv_pname = `_SCOPE` OR lv_pname = `_WAIT`.
-              CLEAR temp48.
-              temp48-name = lv_pname.
-              temp48-kind = cl_abap_objectdescr=>exporting.
-              temp48-value = lr_value.
-              INSERT temp48 INTO TABLE lt_extra.
-            ELSEIF lv_pname CP `MODE_*`.
               CLEAR temp49.
-              temp49-table_name = substring( val = lv_pname off = 5 ).
-              temp49-mode = ls_lock_param-value.
-              INSERT temp49 INTO TABLE lt_table_mode.
+              temp49-name = lv_pname.
+              temp49-kind = cl_abap_objectdescr=>exporting.
+              temp49-value = lr_value.
+              INSERT temp49 INTO TABLE lt_extra.
+            ELSEIF lv_pname CP `MODE_*`.
+              CLEAR temp50.
+              temp50-table_name = substring( val = lv_pname off = 5 ).
+              temp50-mode = ls_lock_param-value.
+              INSERT temp50 INTO TABLE lt_table_mode.
             ELSEIF lv_pname CP `X_*` OR lv_pname = `_COLLECT`.
               CONTINUE.
             ELSE.
-              CLEAR temp50.
-              temp50-name = lv_pname.
-              temp50-value = lr_value.
-              INSERT temp50 INTO TABLE lt_cloud_param.
+              CLEAR temp51.
+              temp51-name = lv_pname.
+              temp51-value = lr_value.
+              INSERT temp51 INTO TABLE lt_cloud_param.
             ENDIF.
           ENDLOOP.
           IF lt_table_mode IS NOT INITIAL AND lv_base CP `ENQUEUE_*`.
-            GET REFERENCE OF lt_table_mode INTO temp51.
+            GET REFERENCE OF lt_table_mode INTO temp52.
 CLEAR temp2.
 temp2-name = `IT_TABLE_MODE`.
 temp2-kind = cl_abap_objectdescr=>exporting.
-temp2-value = temp51.
+temp2-value = temp52.
 INSERT temp2 INTO TABLE lt_extra.
           ENDIF.
           IF lv_base CP `DEQUEUE_*`.
             " _WAIT is a parameter of the enqueue only
-            temp52 = `_WAIT`.
-            DELETE lt_extra WHERE name = temp52.
+            temp53 = `_WAIT`.
+            DELETE lt_extra WHERE name = temp53.
           ENDIF.
           lo_lock = dyn_call_obj( class_name = `CL_ABAP_LOCK_OBJECT_FACTORY`
                                         name       = `GET_INSTANCE`
                                         arg        = lv_lock_object ).
           IF lv_base CP `DEQUEUE_*`.
-            temp53 = `DEQUEUE`.
+            temp54 = `DEQUEUE`.
           ELSE.
-            temp53 = `ENQUEUE`.
+            temp54 = `ENQUEUE`.
           ENDIF.
           dyn_call( obj      = lo_lock
-                    name     = temp53
+                    name     = temp54
                     arg      = lt_cloud_param
                     arg_name = `IT_PARAMETER`
                     t_param  = lt_extra ).
           subrc = 0.
         CATCH cx_root INTO lx_cloud.
           IF cl_abap_classdescr=>get_class_name( lx_cloud ) CS `FOREIGN_LOCK`.
-            temp54 = 1.
+            temp55 = 1.
           ELSEIF cl_abap_classdescr=>get_class_name( lx_cloud ) CS `LOCK`.
-            temp54 = 4.
+            temp55 = 4.
           ELSE.
-            temp54 = 99.
+            temp55 = 99.
           ENDIF.
-          subrc = temp54.
+          subrc = temp55.
           " the user holding the lock is an attribute of the exception -
           " lock_get_owner reads it from here, the lock table is not
           " released
           IF subrc = 1.
             ASSIGN lx_cloud->(`USER_NAME`) TO <owner>.
-            IF sy-subrc = 0.
+            IF <owner> IS ASSIGNED.
               gv_lock_owner = <owner>.
             ENDIF.
           ENDIF.
@@ -2938,6 +3058,7 @@ INSERT temp2 INTO TABLE lt_extra.
       temp5 = boolc( subrc = 0 ).
       result = temp5.
       IF subrc = 1.
+        owner = gv_lock_owner.
         message = |{ lv_function }: locked by { gv_lock_owner }|.
       ELSEIF subrc <> 0 AND lx_cloud IS BOUND.
         message = |{ lv_function }: { lx_cloud->get_text( ) }|.
@@ -2999,6 +3120,7 @@ INSERT temp2 INTO TABLE lt_extra.
         " the kernel names the user holding the lock in the first message
         " variable; any other failure has the message of the module
         IF subrc = 1.
+          owner = sy-msgv1.
           message = |{ lv_function }: locked by { sy-msgv1 }|.
         ELSEIF subrc <> 0 AND sy-msgid IS NOT INITIAL.
           message = |{ lv_function }: { text_get( msgid = sy-msgid
@@ -3036,8 +3158,8 @@ OR lv_kind = cl_abap_datadescr=>typekind_oref ).
 
     FIELD-SYMBOLS <comp> TYPE any.
     DATA lt_attri_o TYPE abap_attrdescr_tab.
-    DATA temp55 LIKE LINE OF lt_attri_o.
-    DATA ls_attri_o LIKE REF TO temp55.
+    DATA temp56 LIKE LINE OF lt_attri_o.
+    DATA ls_attri_o LIKE REF TO temp56.
 
     result = is_msg.
     lt_attri_o = rtti_get_t_attri_by_oref( io_obj ).
@@ -3101,108 +3223,79 @@ OR lv_kind = cl_abap_datadescr=>typekind_oref ).
 
   ENDMETHOD.
 
-  METHOD sys_fm_call.
-
-    DATA lv_function    TYPE c LENGTH 30.
-    DATA lv_destination TYPE c LENGTH 32.
-
-    lv_function    = c_trim_upper( function ).
-    lv_destination = destination.
-
-    IF lv_destination IS INITIAL.
-      CALL FUNCTION lv_function
-        PARAMETER-TABLE t_param
-        EXCEPTION-TABLE t_exception.
-    ELSE.
-      CALL FUNCTION lv_function
-        DESTINATION lv_destination
-        PARAMETER-TABLE t_param
-        EXCEPTION-TABLE t_exception.
-    ENDIF.
-    result = sy-subrc.
-
-  ENDMETHOD.
-
   METHOD sys_fm_get_interface.
 
-    DATA lr_params TYPE REF TO data.
-    DATA lv_funcname TYPE c LENGTH 30.
+    DATA lr_params      TYPE REF TO data.
+    DATA lv_funcname    TYPE c LENGTH 30.
+    DATA lv_destination TYPE c LENGTH 32.
+    DATA lv_fm          TYPE string.
     FIELD-SYMBOLS <params> TYPE STANDARD TABLE.
     FIELD-SYMBOLS <param>  TYPE any.
     FIELD-SYMBOLS <field>  TYPE any.
-    DATA temp56 LIKE REF TO lv_funcname.
-DATA temp3 TYPE abap_func_parmbind_tab.
-DATA temp4 LIKE LINE OF temp3.
-DATA lt_param LIKE temp3.
-    DATA temp57 TYPE abap_func_excpbind_tab.
-    DATA temp58 LIKE LINE OF temp57.
-    DATA lt_exception LIKE temp57.
-      DATA temp59 TYPE abap_func_excpbind.
-      DATA temp60 TYPE ty_s_fm_param.
-      DATA ls_param LIKE temp60.
-      DATA temp61 TYPE string.
+      DATA temp57 TYPE ty_s_fm_param.
+      DATA ls_param LIKE temp57.
+      DATA temp58 TYPE string.
       DATA temp8 TYPE xsdboolean.
-      DATA temp62 TYPE string.
+      DATA temp59 TYPE string.
       DATA lv_tabname TYPE string.
-      DATA temp63 TYPE string.
+      DATA temp60 TYPE string.
       DATA lv_fieldname TYPE string.
 
-    lv_funcname = c_trim_upper( function ).
+    lv_funcname    = c_trim_upper( function ).
+    lv_destination = destination.
     CREATE DATA lr_params TYPE STANDARD TABLE OF (`RFC_FUNINT`).
     ASSIGN lr_params->* TO <params>.
 
-    GET REFERENCE OF lv_funcname INTO temp56.
-CLEAR temp3.
-temp4-name = `FUNCNAME`.
-temp4-kind = abap_func_exporting.
-temp4-value = temp56.
-INSERT temp4 INTO TABLE temp3.
-temp4-name = `PARAMS`.
-temp4-kind = abap_func_tables.
-temp4-value = lr_params.
-INSERT temp4 INTO TABLE temp3.
-lt_param = temp3.
-    CLEAR temp57.
-    temp58-name = `FU_NOT_FOUND`.
-    temp58-value = 1.
-    INSERT temp58 INTO TABLE temp57.
-    temp58-name = `OTHERS`.
-    temp58-value = 2.
-    INSERT temp58 INTO TABLE temp57.
-    lt_exception = temp57.
-    IF destination IS INITIAL.
-      CLEAR temp59.
-      temp59-name = `ERROR_MESSAGE`.
-      temp59-value = 3.
-      INSERT temp59 INTO TABLE lt_exception.
+    " a static parameter list: RFC takes no parameter table below 7.57
+    " (sys_fm_call), the name stays dynamic for ABAP Cloud
+    lv_fm = `RFC_GET_FUNCTION_INTERFACE`.
+    IF lv_destination IS INITIAL.
+      CALL FUNCTION lv_fm
+        EXPORTING
+          funcname      = lv_funcname
+        TABLES
+          params        = <params>
+        EXCEPTIONS
+          fu_not_found  = 1
+          error_message = 3
+          OTHERS        = 2.
+    ELSE.
+      CALL FUNCTION lv_fm
+        DESTINATION lv_destination
+        EXPORTING
+          funcname              = lv_funcname
+        TABLES
+          params                = <params>
+        EXCEPTIONS
+          fu_not_found          = 1
+          system_failure        = 2
+          communication_failure = 2
+          OTHERS                = 2.
     ENDIF.
-    IF sys_fm_call( function    = `RFC_GET_FUNCTION_INTERFACE`
-                    destination = destination
-                    t_param     = lt_param
-                    t_exception = lt_exception ) <> 0.
+    IF sy-subrc <> 0.
       RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |function module { lv_funcname } not found|.
     ENDIF.
 
     LOOP AT <params> ASSIGNING <param>.
-      CLEAR temp60.
-      ls_param = temp60.
+      CLEAR temp57.
+      ls_param = temp57.
       ASSIGN COMPONENT `PARAMCLASS` OF STRUCTURE <param> TO <field>.
       ls_param-paramclass = <field>.
       ASSIGN COMPONENT `PARAMETER` OF STRUCTURE <param> TO <field>.
-      temp61 = <field>.
-      ls_param-parameter = c_trim( temp61 ).
+      temp58 = <field>.
+      ls_param-parameter = c_trim( temp58 ).
       ASSIGN COMPONENT `OPTIONAL` OF STRUCTURE <param> TO <field>.
       temp8 = boolc( <field> IS NOT INITIAL ).
       ls_param-optional = temp8.
 
       ASSIGN COMPONENT `TABNAME` OF STRUCTURE <param> TO <field>.
-      temp62 = <field>.
-      lv_tabname = c_trim( temp62 ).
+      temp59 = <field>.
+      lv_tabname = c_trim( temp59 ).
       ASSIGN COMPONENT `FIELDNAME` OF STRUCTURE <param> TO <field>.
-      temp63 = <field>.
-      lv_fieldname = c_trim( temp63 ).
+      temp60 = <field>.
+      lv_fieldname = c_trim( temp60 ).
       IF lv_tabname IS NOT INITIAL AND lv_fieldname IS NOT INITIAL.
         ls_param-typename = |{ lv_tabname }-{ lv_fieldname }|.
       ELSEIF lv_tabname IS NOT INITIAL.
@@ -3241,25 +3334,25 @@ lt_param = temp3.
   METHOD sys_fm_create_param.
 
     DATA lo_elem TYPE REF TO cl_abap_elemdescr.
-      DATA temp64 TYPE i.
-      DATA lv_chars LIKE temp64.
-      DATA temp65 TYPE i.
-      DATA lv_bytes LIKE temp65.
+      DATA temp61 TYPE i.
+      DATA lv_chars LIKE temp61.
+      DATA temp62 TYPE i.
+      DATA lv_bytes LIKE temp62.
           DATA lo_table TYPE REF TO cl_abap_tabledescr.
 
     IF param-typename IS INITIAL AND param-exid IS NOT INITIAL.
       IF param-intlength > 0.
-        temp64 = param-intlength / cv_char_util_charsize.
+        temp61 = param-intlength / cv_char_util_charsize.
       ELSE.
-        temp64 = 1.
+        temp61 = 1.
       ENDIF.
-      lv_chars = temp64.
+      lv_chars = temp61.
       IF param-intlength > 0.
-        temp65 = param-intlength.
+        temp62 = param-intlength.
       ELSE.
-        temp65 = 1.
+        temp62 = 1.
       ENDIF.
-      lv_bytes = temp65.
+      lv_bytes = temp62.
       CASE param-exid.
         WHEN `C`.
           lo_elem = cl_abap_elemdescr=>get_c( lv_chars ).
@@ -3316,9 +3409,9 @@ lt_param = temp3.
 
   METHOD filter_sql_quote.
 
-    DATA temp66 TYPE string.
-    temp66 = val.
-    result = |'{ replace( val  = temp66
+    DATA temp63 TYPE string.
+    temp63 = val.
+    result = |'{ replace( val  = temp63
                           sub  = `'`
                           with = `''`
                           occ  = 0 ) }'|.
@@ -3332,31 +3425,31 @@ lt_param = temp3.
     " the name in a variable: a SWITCH on to_upper( ) becomes a CASE on it
     " in the 7.02 downport, which 7.02 does not take
     DATA lv_cause TYPE string.
-    DATA temp67 TYPE i.
+    DATA temp64 TYPE i.
     lv_cause = to_upper( name ).
     CASE lv_cause.
       WHEN `UNSPECIFIC`.
-        temp67 = 0.
+        temp64 = 0.
       WHEN `UNAUTHORIZED`.
-        temp67 = 401.
+        temp64 = 401.
       WHEN `NOT_FOUND`.
-        temp67 = 404.
+        temp64 = 404.
       WHEN `CONFLICT`.
-        temp67 = 409.
+        temp64 = 409.
       WHEN `LOCKED`.
-        temp67 = 423.
+        temp64 = 423.
       WHEN `DEPENDENCY`.
-        temp67 = 424.
+        temp64 = 424.
       WHEN `NOT_IMPLEMENTED`.
-        temp67 = 501.
+        temp64 = 501.
       WHEN `DISABLED`.
-        temp67 = 4221.
+        temp64 = 4221.
       WHEN `READONLY`.
-        temp67 = 4222.
+        temp64 = 4222.
       WHEN OTHERS.
-        temp67 = -1.
+        temp64 = -1.
     ENDCASE.
-    result = temp67.
+    result = temp64.
 
   ENDMETHOD.
 
@@ -3449,45 +3542,45 @@ lt_param = temp3.
         tabname  TYPE c LENGTH 30,
         tabpos   TYPE n LENGTH 4,
       END OF ty_s_dd26s.
-    TYPES temp4 TYPE STANDARD TABLE OF ty_s_dd25l WITH DEFAULT KEY.
-DATA lt_view   TYPE temp4.
+    TYPES temp6 TYPE STANDARD TABLE OF ty_s_dd25l WITH DEFAULT KEY.
+DATA lt_view   TYPE temp6.
+    TYPES temp7 TYPE STANDARD TABLE OF ty_s_dd26s WITH DEFAULT KEY.
+DATA lt_table  TYPE temp7.
     TYPES temp8 TYPE STANDARD TABLE OF ty_s_dd26s WITH DEFAULT KEY.
-DATA lt_table  TYPE temp8.
-    TYPES temp9 TYPE STANDARD TABLE OF ty_s_dd26s WITH DEFAULT KEY.
-DATA lt_part   TYPE temp9.
+DATA lt_part   TYPE temp8.
     DATA lt_filter TYPE ty_t_filter_multi.
-    DATA temp68 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
+    DATA temp65 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
     DATA lv_where TYPE string.
-    DATA temp69 TYPE string.
+    DATA temp66 TYPE string.
         DATA lv_tab TYPE string.
         DATA lv_tab_table TYPE string.
         DATA lv_in TYPE string.
         DATA lv_count TYPE i.
         DATA ls_view LIKE LINE OF lt_view.
-          DATA temp70 TYPE string.
+          DATA temp67 TYPE string.
             DATA lv_where_table TYPE string.
         DATA x TYPE REF TO cx_root.
       DATA lv_found LIKE abap_false.
       DATA ls_table LIKE LINE OF lt_table.
-        DATA temp71 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
+        DATA temp68 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
+        DATA temp3 TYPE string.
+        DATA temp4 TYPE string.
+        DATA temp69 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
         DATA temp5 TYPE string.
-        DATA temp6 TYPE string.
-        DATA temp72 TYPE /z2ui5/cl_lock_context=>ty_s_lock_object.
-        DATA temp7 TYPE string.
 
     x_raise_on_cloud( `lock_get_objects` ).
 
-    CLEAR temp68.
-    temp68-name = `VIEWNAME`.
-    temp68-t_range = t_name.
-    INSERT temp68 INTO TABLE lt_filter.
+    CLEAR temp65.
+    temp65-name = `VIEWNAME`.
+    temp65-t_range = t_name.
+    INSERT temp65 INTO TABLE lt_filter.
     lv_where = filter_get_sql_where( lt_filter ).
     IF lv_where IS INITIAL.
-      temp69 = `AGGTYPE = 'E' AND AS4LOCAL = 'A'`.
+      temp66 = `AGGTYPE = 'E' AND AS4LOCAL = 'A'`.
     ELSE.
-      temp69 = |( { lv_where } ) AND AGGTYPE = 'E' AND AS4LOCAL = 'A'|.
+      temp66 = |( { lv_where } ) AND AGGTYPE = 'E' AND AS4LOCAL = 'A'|.
     ENDIF.
-    lv_where = temp69.
+    lv_where = temp66.
 
     TRY.
         lv_tab = `DD25L`.
@@ -3509,18 +3602,19 @@ DATA lt_part   TYPE temp9.
         lv_count = 0.
         LOOP AT lt_view INTO ls_view.
           IF lv_in IS INITIAL.
-            temp70 = filter_sql_quote( ls_view-viewname ).
+            temp67 = filter_sql_quote( ls_view-viewname ).
           ELSE.
-            temp70 = |{ lv_in },{ filter_sql_quote( ls_view-viewname ) }|.
+            temp67 = |{ lv_in },{ filter_sql_quote( ls_view-viewname ) }|.
           ENDIF.
-          lv_in = temp70.
+          lv_in = temp67.
           lv_count = lv_count + 1.
           IF lv_count = 50 OR sy-tabix = lines( lt_view ).
             lv_where_table = |VIEWNAME IN ({ lv_in }) AND AS4LOCAL = 'A'|.
             CLEAR lt_part.
             SELECT viewname tabname tabpos
               FROM (lv_tab_table) INTO CORRESPONDING FIELDS OF TABLE lt_part
-              WHERE (lv_where_table).
+              WHERE (lv_where_table)
+              ORDER BY viewname tabpos.
             INSERT LINES OF lt_part INTO TABLE lt_table.
             CLEAR lv_in.
             lv_count = 0.
@@ -3536,19 +3630,19 @@ DATA lt_part   TYPE temp9.
     LOOP AT lt_view INTO ls_view.
       lv_found = abap_false.
       LOOP AT lt_table INTO ls_table WHERE viewname = ls_view-viewname.
-        CLEAR temp71.
-        temp5 = ls_view-viewname.
-        temp71-name = c_trim( temp5 ).
-        temp6 = ls_table-tabname.
-        temp71-tabname = c_trim( temp6 ).
-        INSERT temp71 INTO TABLE result.
+        CLEAR temp68.
+        temp3 = ls_view-viewname.
+        temp68-name = c_trim( temp3 ).
+        temp4 = ls_table-tabname.
+        temp68-tabname = c_trim( temp4 ).
+        INSERT temp68 INTO TABLE result.
         lv_found = abap_true.
       ENDLOOP.
       IF lv_found = abap_false.
-        CLEAR temp72.
-        temp7 = ls_view-viewname.
-        temp72-name = c_trim( temp7 ).
-        INSERT temp72 INTO TABLE result.
+        CLEAR temp69.
+        temp5 = ls_view-viewname.
+        temp69-name = c_trim( temp5 ).
+        INSERT temp69 INTO TABLE result.
       ENDIF.
     ENDLOOP.
 
@@ -3561,20 +3655,20 @@ DATA lt_part   TYPE temp9.
         mandt TYPE c LENGTH 3,
         mtext TYPE c LENGTH 25,
       END OF ty_s_t000.
-    TYPES temp10 TYPE STANDARD TABLE OF ty_s_t000 WITH DEFAULT KEY.
-DATA lt_t000 TYPE temp10.
-      DATA temp73 TYPE /z2ui5/cl_lock_context=>ty_s_client.
+    TYPES temp9 TYPE STANDARD TABLE OF ty_s_t000 WITH DEFAULT KEY.
+DATA lt_t000 TYPE temp9.
+      DATA temp70 TYPE /z2ui5/cl_lock_context=>ty_s_client.
         DATA lv_tab TYPE string.
         DATA x TYPE REF TO cx_root.
     DATA ls_t000 LIKE LINE OF lt_t000.
-      DATA temp74 TYPE /z2ui5/cl_lock_context=>ty_s_client.
-      DATA temp8 TYPE string.
+      DATA temp71 TYPE /z2ui5/cl_lock_context=>ty_s_client.
+      DATA temp6 TYPE string.
 
     " one client to a tenant, and T000 is not released
     IF check_abap_cloud( ) = abap_true.
-      CLEAR temp73.
-      temp73-client = sy-mandt.
-      INSERT temp73 INTO TABLE result.
+      CLEAR temp70.
+      temp70-client = sy-mandt.
+      INSERT temp70 INTO TABLE result.
       RETURN.
     ENDIF.
 
@@ -3590,11 +3684,11 @@ DATA lt_t000 TYPE temp10.
     ENDTRY.
 
     LOOP AT lt_t000 INTO ls_t000.
-      CLEAR temp74.
-      temp74-client = ls_t000-mandt.
-      temp8 = ls_t000-mtext.
-      temp74-text = c_trim( temp8 ).
-      INSERT temp74 INTO TABLE result.
+      CLEAR temp71.
+      temp71-client = ls_t000-mandt.
+      temp6 = ls_t000-mtext.
+      temp71-text = c_trim( temp6 ).
+      INSERT temp71 INTO TABLE result.
     ENDLOOP.
 
   ENDMETHOD.
@@ -3613,49 +3707,49 @@ DATA lt_t000 TYPE temp10.
         bname      TYPE c LENGTH 12,
         name_textc TYPE c LENGTH 80,
       END OF ty_s_addr.
-    TYPES temp11 TYPE STANDARD TABLE OF ty_s_usr02 WITH DEFAULT KEY.
-DATA lt_usr02  TYPE temp11.
+    TYPES temp10 TYPE STANDARD TABLE OF ty_s_usr02 WITH DEFAULT KEY.
+DATA lt_usr02  TYPE temp10.
+    TYPES temp11 TYPE STANDARD TABLE OF ty_s_addr WITH DEFAULT KEY.
+DATA lt_addr   TYPE temp11.
     TYPES temp12 TYPE STANDARD TABLE OF ty_s_addr WITH DEFAULT KEY.
-DATA lt_addr   TYPE temp12.
-    TYPES temp13 TYPE STANDARD TABLE OF ty_s_addr WITH DEFAULT KEY.
-DATA lt_part   TYPE temp13.
+DATA lt_part   TYPE temp12.
     DATA lt_filter TYPE ty_t_filter_multi.
-    DATA temp75 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
+    DATA temp72 TYPE /z2ui5/cl_lock_context=>ty_s_filter_multi.
     DATA lv_where TYPE string.
-      DATA temp76 TYPE string.
+      DATA temp73 TYPE string.
         DATA lv_tab TYPE string.
-        DATA temp77 TYPE i.
-        DATA lv_rows LIKE temp77.
+        DATA temp74 TYPE i.
+        DATA lv_rows LIKE temp74.
         DATA x TYPE REF TO cx_root.
       DATA lv_first_out TYPE i.
         DATA lv_tab_addr TYPE string.
         DATA lv_in TYPE string.
         DATA lv_count TYPE i.
         DATA ls_usr02 LIKE LINE OF lt_usr02.
-          DATA temp78 TYPE string.
+          DATA temp75 TYPE string.
             DATA lv_where_addr TYPE string.
-      DATA temp79 TYPE ty_s_user.
-      DATA temp9 TYPE string.
-      DATA ls_user LIKE temp79.
-      FIELD-SYMBOLS <addr> TYPE ty_s_addr.
-        DATA temp80 TYPE string.
+    FIELD-SYMBOLS <addr> LIKE LINE OF lt_addr.
+      DATA temp76 TYPE ty_s_user.
+      DATA temp7 TYPE string.
+      DATA ls_user LIKE temp76.
+        DATA temp77 TYPE string.
 
     x_raise_on_cloud( `user_get_list` ).
 
-    CLEAR temp75.
-    temp75-name = `BNAME`.
-    temp75-t_range = t_name.
-    INSERT temp75 INTO TABLE lt_filter.
+    CLEAR temp72.
+    temp72-name = `BNAME`.
+    temp72-t_range = t_name.
+    INSERT temp72 INTO TABLE lt_filter.
     lv_where = filter_get_sql_where( lt_filter ).
     IF only_valid = abap_true.
       " not locked (UFLAG 0) - the validity is checked below, an empty
       " date there means no limit
       IF lv_where IS INITIAL.
-        temp76 = `UFLAG = 0`.
+        temp73 = `UFLAG = 0`.
       ELSE.
-        temp76 = |( { lv_where } ) AND UFLAG = 0|.
+        temp73 = |( { lv_where } ) AND UFLAG = 0|.
       ENDIF.
-      lv_where = temp76.
+      lv_where = temp73.
     ENDIF.
 
     TRY.
@@ -3663,11 +3757,11 @@ DATA lt_part   TYPE temp13.
         " the validity filters after the SELECT: read a few more rows so the
         " list still has max_rows where some are out of their validity
         IF max_rows > 0 AND only_valid = abap_true.
-          temp77 = max_rows * 2.
+          temp74 = max_rows * 2.
         ELSE.
-          temp77 = max_rows.
+          temp74 = max_rows.
         ENDIF.
-        lv_rows = temp77.
+        lv_rows = temp74.
         IF lv_rows > 0.
           SELECT bname gltgv gltgb uflag
             FROM (lv_tab) UP TO lv_rows ROWS INTO CORRESPONDING FIELDS OF TABLE lt_usr02
@@ -3702,18 +3796,19 @@ DATA lt_part   TYPE temp13.
         lv_count = 0.
         LOOP AT lt_usr02 INTO ls_usr02.
           IF lv_in IS INITIAL.
-            temp78 = filter_sql_quote( ls_usr02-bname ).
+            temp75 = filter_sql_quote( ls_usr02-bname ).
           ELSE.
-            temp78 = |{ lv_in },{ filter_sql_quote( ls_usr02-bname ) }|.
+            temp75 = |{ lv_in },{ filter_sql_quote( ls_usr02-bname ) }|.
           ENDIF.
-          lv_in = temp78.
+          lv_in = temp75.
           lv_count = lv_count + 1.
           IF lv_count = 50 OR sy-tabix = lines( lt_usr02 ).
             lv_where_addr = |BNAME IN ({ lv_in })|.
             CLEAR lt_part.
             SELECT bname name_textc
               FROM (lv_tab_addr) INTO CORRESPONDING FIELDS OF TABLE lt_part
-              WHERE (lv_where_addr).
+              WHERE (lv_where_addr)
+              ORDER BY bname.
             INSERT LINES OF lt_part INTO TABLE lt_addr.
             CLEAR lv_in.
             lv_count = 0.
@@ -3723,14 +3818,15 @@ DATA lt_part   TYPE temp13.
     ENDTRY.
 
     LOOP AT lt_usr02 INTO ls_usr02.
-      CLEAR temp79.
-      temp9 = ls_usr02-bname.
-      temp79-name = c_trim( temp9 ).
-      ls_user = temp79.
+      CLEAR temp76.
+      temp7 = ls_usr02-bname.
+      temp76-name = c_trim( temp7 ).
+      ls_user = temp76.
+      UNASSIGN <addr>.
       READ TABLE lt_addr WITH KEY bname = ls_usr02-bname ASSIGNING <addr>.
-      IF sy-subrc = 0.
-        temp80 = <addr>-name_textc.
-        ls_user-full_name = c_trim( temp80 ).
+      IF <addr> IS ASSIGNED.
+        temp77 = <addr>-name_textc.
+        ls_user-full_name = c_trim( temp77 ).
       ENDIF.
       INSERT ls_user INTO TABLE result.
     ENDLOOP.
@@ -3778,6 +3874,64 @@ DATA lt_part   TYPE temp13.
       RAISE EXCEPTION TYPE /z2ui5/cx_lock_error
         EXPORTING
           val = |job_event_raise: { lv_eventid } could not be raised (sy-subrc { lv_subrc })|.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD lang_iso_to_sap.
+
+    " ISO 639-1 codes are case-insensitive, the SAP key comes back as T002
+    " or the map has it
+    DATA lv_iso TYPE string.
+    TYPES temp13 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_pairs TYPE temp13.
+    DATA lv_pair LIKE LINE OF lt_pairs.
+      DATA lv_key TYPE string.
+      DATA lv_map_iso TYPE string.
+        DATA lv_laiso TYPE string.
+          DATA lv_view TYPE string.
+          DATA lv_tab TYPE string.
+    lv_iso = to_lower( c_trim( val ) ).
+
+    SPLIT cv_lang_map AT `;` INTO TABLE lt_pairs.
+    LOOP AT lt_pairs INTO lv_pair.
+      SPLIT lv_pair AT `:` INTO lv_key lv_map_iso.
+      IF lv_map_iso = lv_iso.
+        result = lv_key.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+
+    TRY.
+        lv_laiso = to_upper( lv_iso ).
+        " the released view on ABAP Cloud, where T002 cannot be read
+        IF check_abap_cloud( ) = abap_true.
+          lv_view = `I_LANGUAGE`.
+          SELECT SINGLE language FROM (lv_view) INTO result WHERE languageisocode = lv_laiso.
+        ELSE.
+          lv_tab = `T002`.
+          SELECT SINGLE spras FROM (lv_tab) INTO result WHERE laiso = lv_laiso.
+        ENDIF.
+        IF sy-subrc <> 0.
+          CLEAR result.
+        ENDIF.
+      CATCH cx_root.
+        CLEAR result.
+    ENDTRY.
+
+  ENDMETHOD.
+
+  METHOD sys_langu.
+
+    " a two-letter ISO code (EN, DE) becomes the one-letter SAP key
+    DATA temp78 TYPE string.
+    DATA lv_val TYPE string.
+    temp78 = val.
+    lv_val = c_trim( temp78 ).
+    IF strlen( lv_val ) = 2.
+      result = lang_iso_to_sap( lv_val ).
+    ELSE.
+      result = lv_val.
     ENDIF.
 
   ENDMETHOD.
