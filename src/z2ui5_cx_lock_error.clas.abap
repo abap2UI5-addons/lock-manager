@@ -12,6 +12,13 @@ CLASS z2ui5_cx_lock_error DEFINITION
         text   TYPE string,
       END OF ms_error.
 
+    "! Takes a text or an exception as the cause, and the previous exception.
+    "! Never raises: a val of another kind gives an empty text, the texts
+    "! of a message table are joined with a semicolon. get_text( )
+    "! answers UNKNOWN_ERROR when neither this exception nor its chain
+    "! has a text.
+    "! @parameter val      | a text or a number, an exception (kept as the cause), or a message structure or table such as a BAPIRET2 row or table
+    "! @parameter previous | the exception that led to this one; not bound: an exception given as val is taken as previous
     METHODS constructor
       IMPORTING
         val       TYPE any            OPTIONAL
@@ -23,6 +30,11 @@ CLASS z2ui5_cx_lock_error DEFINITION
     " The text this exception carries itself, WITHOUT the `previous` chain -
     " the counterpart of get_text( ), which renders the whole chain. Used to
     " render each cause exactly once.
+    "! Text of this exception alone, without the chain of previous ones.
+    "! Never raises: empty when the exception was built without val, or
+    "! from an exception that is also its previous one - get_text( )
+    "! renders that one as a part of the chain.
+    "! @parameter result | the text given as val, or the text of an exception given as val beside another previous; else empty
     METHODS get_text_own
       RETURNING
         VALUE(result) TYPE string.
@@ -30,6 +42,10 @@ CLASS z2ui5_cx_lock_error DEFINITION
     " Same for any exception: the own text of an exception of this class, the
     " plain get_text( ) of every other exception class (cx_root=>get_text
     " never walks the chain).
+    "! Text of any exception alone, without the chain of previous ones.
+    "! Never raises: an exception that is not bound gives an empty text.
+    "! @parameter val    | the exception to read: of this class its get_text_own( ), of every other class its get_text( )
+    "! @parameter result | the text; empty when val is not bound or has no text of its own
     CLASS-METHODS get_text_own_by_x
       IMPORTING
         !val          TYPE REF TO cx_root
@@ -46,6 +62,13 @@ CLASS z2ui5_cx_lock_error DEFINITION
     " cause without reproducing it on the system.
     " Works for ANY exception, not only for this class - the top-level catch
     " sees whatever was raised.
+    "! Full report of an exception: every message of the chain, attributes, source position.
+    "! The chain is followed for 20 entries, then a line says that it was
+    "! cut. The context names the system id, the release, the date and
+    "! the time - no host, client or user. An exception of this class
+    "! gets its id at the first report and keeps it.
+    "! @parameter val    | any exception, not only one of this class; not bound gives the text UNKNOWN_ERROR
+    "! @parameter result | a text of several lines in three parts headed --- error ---, --- exception chain --- and --- context ---
     CLASS-METHODS get_text_full
       IMPORTING
         !val          TYPE REF TO cx_root
@@ -98,7 +121,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
           TRY.
               DATA(lt_msg) = z2ui5_cl_lock_context=>msg_get_t( val ).
               DATA lt_text TYPE string_table.
-              LOOP AT lt_msg REFERENCE INTO DATA(lr_msg) WHERE text IS NOT INITIAL.
+              LOOP AT lt_msg REFERENCE INTO DATA(lr_msg) WHERE text IS NOT INITIAL. "#EC CI_SORTSEQ
                 INSERT lr_msg->text INTO TABLE lt_text.
               ENDLOOP.
               lv_text = concat_lines_of( table = lt_text
@@ -207,8 +230,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
     DATA(lv_message) = val->get_text( ).
     lv_message = COND #( WHEN lv_message IS INITIAL THEN `UNKNOWN_ERROR` ELSE lv_message ).
 
-    result = `--- error ---` && lv_nl && lv_message &&
-             lv_nl && lv_nl && `--- exception chain ---`.
+    result = |--- error ---{ lv_nl }{ lv_message }{ lv_nl }{ lv_nl }--- exception chain ---|.
 
     DATA(lo_x) = val.
     WHILE lo_x IS BOUND AND lv_count < cv_chain_max.
@@ -283,8 +305,7 @@ CLASS z2ui5_cx_lock_error IMPLEMENTATION.
     " the server-side logs carry it anyway
     " the system fields through the one reader of the context class
     DATA(ls_sy) = z2ui5_cl_lock_context=>sy_get( ).
-    result = `--- context ---` && lv_nl &&
-             |    system   : { ls_sy-sysid } / release { ls_sy-saprl }| && lv_nl &&
+    result = |--- context ---{ lv_nl }    system   : { ls_sy-sysid } / release { ls_sy-saprl }{ lv_nl }| &&
              |    time     : { ls_sy-datum } { ls_sy-uzeit }|.
 
   ENDMETHOD.

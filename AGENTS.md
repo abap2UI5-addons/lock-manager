@@ -67,7 +67,7 @@ the copy carries the message and RAP helpers too.
    for both; for the context class also `abapdoc_html_tag`,
    `ambiguous_statement`, `change_if_to_case`, `dangerous_statement`,
    `db_operation_in_loop`, `max_one_statement`, `no_yoda_conditions`,
-   `rfc_error_handling`, `subrc_after_assign`); do not reformat them. Every
+   `rfc_error_handling`, `subrc_after_assign`, `classic_exceptions_overlap`); do not reformat them. Every
    other file of this repository is held to all of them.
 
 `.github/abap-util.json` names the copies and their masters for abap-util's
