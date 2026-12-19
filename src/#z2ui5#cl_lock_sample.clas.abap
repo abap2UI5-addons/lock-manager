@@ -7,7 +7,7 @@ CLASS /z2ui5/cl_lock_sample DEFINITION PUBLIC CREATE PUBLIC.
     " c LENGTH 10, not vbak-vbeln: the sample has to activate on systems
     " without SD as well - the handler types the value for the lock module
     DATA mv_vbeln        TYPE c LENGTH 10.
-    DATA mv_mode         TYPE char1 VALUE 'E'.
+    DATA mv_mode         TYPE char1 VALUE /z2ui5/cl_lock_manager=>c_mode_exclusive.
     DATA mv_lock         TYPE abap_bool VALUE abap_true.
     DATA mv_promote      TYPE abap_bool.
     DATA mv_unlock       TYPE abap_bool.
@@ -182,7 +182,6 @@ mv_vbeln = |{ temp1 }|.
 
   METHOD on_refresh.
 
-    CLEAR: mt_sm12, mt_entries.
     mt_sm12    = /z2ui5/cl_lock_manager=>read_sm12_locks( ).
     mt_entries = /z2ui5/cl_lock_manager=>read_lock_requests( ).
 
@@ -201,7 +200,7 @@ mv_vbeln = |{ temp1 }|.
            mt_sm12, mt_entries.
 
     mv_msg_type  = `Information`.
-    mv_mode      = 'E'.
+    mv_mode      = /z2ui5/cl_lock_manager=>c_mode_exclusive.
     mv_lock      = abap_true.
     mv_read_sm12 = abap_true.
     mv_read_ztab = abap_true.
