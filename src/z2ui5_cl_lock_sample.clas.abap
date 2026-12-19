@@ -167,7 +167,6 @@ CLASS z2ui5_cl_lock_sample IMPLEMENTATION.
 
   METHOD on_refresh.
 
-    CLEAR: mt_sm12, mt_entries.
     mt_sm12    = z2ui5_cl_lock_manager=>read_sm12_locks( ).
     mt_entries = z2ui5_cl_lock_manager=>read_lock_requests( ).
 
