@@ -242,13 +242,11 @@ CLASS /z2ui5/cl_lock_manager DEFINITION PUBLIC FINAL CREATE PUBLIC.
         RETURNING
           VALUE(rv_req_id) TYPE guid_32,
 
-      " abap_false when the event could not be raised - the request then
+      " starts the handler job; a failure is tolerated - the request then
       " waits for a handler that is started otherwise, or times out
       raise_event
         IMPORTING
-          iv_client_dependent TYPE abap_bool
-        RETURNING
-          VALUE(rv_raised)    TYPE abap_bool,
+          iv_client_dependent TYPE abap_bool,
 
       wait_for_result
         IMPORTING
@@ -1006,13 +1004,11 @@ CLASS /z2ui5/cl_lock_manager IMPLEMENTATION.
       ELSE 'LOCK_HANDLER'
     ).
 
-    " a failure stays without consequence, as with BP_EVENT_RAISE before:
-    " the request then waits for a handler started otherwise, or times out
     TRY.
         /z2ui5/cl_lock_context=>job_event_raise( lv_event ).
-        rv_raised = abap_true.
-      CATCH /z2ui5/cx_lock_error.
-        rv_raised = abap_false.
+      CATCH /z2ui5/cx_lock_error ##NO_HANDLER.
+        " a failure stays without consequence, as with BP_EVENT_RAISE before:
+        " the request then waits for a handler started otherwise, or times out
     ENDTRY.
 
   ENDMETHOD.
